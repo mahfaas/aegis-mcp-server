@@ -1,0 +1,13 @@
+spring:
+  profiles:
+    default: http
+
+  application:
+    name: aegis-mcp-server
+
+  ai:
+    mcp:
+      server:
+        name: aegis-mcp-server
+        version: 0.1.0
+        type: SYNC
