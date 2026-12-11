@@ -46,6 +46,7 @@ class AegisKotlinConventionsPlugin : Plugin<Project> {
                 imports {
                     mavenBom("org.springframework.boot:spring-boot-dependencies:${libs.findVersion("spring-boot").get()}")
                     mavenBom("org.springframework.ai:spring-ai-bom:${libs.findVersion("spring-ai").get()}")
+                    mavenBom("io.github.resilience4j:resilience4j-bom:${libs.findVersion("resilience4j").get()}")
                 }
             }
 
