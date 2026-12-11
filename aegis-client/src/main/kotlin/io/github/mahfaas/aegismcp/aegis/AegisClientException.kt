@@ -39,7 +39,7 @@ sealed class AegisClientException(
         )
 
     /** Aegis refused the request for another client-side reason (other 4xx). */
-    class UpstreamRejected(val status: Int, detail: String) :
+    class UpstreamRejected(val status: Int, val detail: String) :
         AegisClientException(AegisErrorCode.UPSTREAM_REJECTED, "Aegis rejected the request with HTTP $status: $detail")
 
     /** Aegis failed on its side (HTTP 5xx). */

@@ -59,7 +59,7 @@ internal object Fixtures {
         name = name,
         order = 30,
         description = "Declines an account that sends more than maxTransactions within windowSeconds.",
-        parameters = mapOf("maxTransactions" to 5, "windowSeconds" to 60L),
+        parameters = mapOf("maxTransactions" to 5, "windowSeconds" to 60),
     )
 
     fun flagRequest(decisionId: Long = 42L) = FlagDecisionRequest(
