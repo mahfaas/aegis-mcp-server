@@ -54,6 +54,19 @@ sealed class AegisClientException(
             cause,
         )
 
+    /**
+     * The circuit breaker is open: enough recent calls failed that this one was not
+     * sent at all. Failing fast keeps a struggling upstream from being buried under
+     * calls that are bound to time out.
+     *
+     * @param retryAfter time until the breaker lets a trial call through again
+     */
+    class CircuitOpen(val retryAfter: Duration) :
+        AegisClientException(
+            AegisErrorCode.UPSTREAM_UNAVAILABLE,
+            "Aegis is temporarily unavailable (circuit open), retry in ${retryAfter.toSeconds()}s",
+        )
+
     /** Aegis answered, but not with a payload this client understands. */
     class ProtocolError(detail: String, cause: Throwable? = null) :
         AegisClientException(AegisErrorCode.PROTOCOL_ERROR, "Unexpected response from Aegis: $detail", cause)
