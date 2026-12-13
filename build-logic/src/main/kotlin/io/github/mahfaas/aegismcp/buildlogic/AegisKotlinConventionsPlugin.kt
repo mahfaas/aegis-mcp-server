@@ -54,6 +54,7 @@ class AegisKotlinConventionsPlugin : Plugin<Project> {
                 add("implementation", libs.findLibrary("kotlin-reflect").get())
                 add("testImplementation", libs.findLibrary("kotlin-test-junit5").get())
                 add("testImplementation", libs.findLibrary("spring-boot-starter-test").get())
+                add("testImplementation", libs.findLibrary("mockito-kotlin").get())
                 add("testRuntimeOnly", libs.findLibrary("junit-platform-launcher").get())
             }
 
