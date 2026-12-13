@@ -116,6 +116,11 @@ class PiiMaskerTest {
         }
 
         @Test
+        fun `an IP address passed as a known secret is masked like an address`() {
+            assertEquals("from 203.0.113.*", PiiMasker.maskText("from 203.0.113.10", knownSecrets = listOf("203.0.113.10")))
+        }
+
+        @Test
         fun `masks emails and IPv4 addresses in a sentence`() {
             assertEquals(
                 "contact jo***@example.com from 203.0.113.*",

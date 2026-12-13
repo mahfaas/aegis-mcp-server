@@ -29,6 +29,10 @@ object PiiMasker {
     private val digitRunPattern =
         Regex("""(?<![\w.\-])((?:\d[ -]?)*\d)(?!\.?\d)(?![A-Za-z_])""")
 
+    /** Policies whose values identify a person and must not survive inside free text of the same call. */
+    private val IDENTIFIER_POLICIES =
+        setOf(FieldPolicy.ACCOUNT_ID, FieldPolicy.CARD_BIN, FieldPolicy.IP_ADDRESS, FieldPolicy.EMAIL)
+
     /**
      * Keeps the last four characters, e.g. `ACC-998877` becomes `****8877`. An id too short
      * to leave at least four characters hidden becomes a fixed `****`, so its length is
@@ -60,7 +64,7 @@ object PiiMasker {
             return groups.joinToString(":") + ":$MASK_CHAR"
         }
         val octets = value.split('.')
-        if (octets.size == 4 && octets.all(::isOctet)) {
+        if (isDottedQuad(value)) {
             return octets.take(3).joinToString(".") + ".$MASK_CHAR"
         }
         return MASK_CHAR.toString()
@@ -92,6 +96,7 @@ object PiiMasker {
         for (secret in knownSecrets.map(String::trim).filter(String::isNotEmpty).distinct()) {
             val replacement = when {
                 secret.contains('@') -> maskEmail(secret)
+                isDottedQuad(secret) -> maskIp(secret)
                 secret.length == BIN_LENGTH && secret.all(Char::isDigit) -> maskCardBin(secret)
                 secret.length in PAN_MIN_LENGTH..PAN_MAX_LENGTH && secret.all(Char::isDigit) -> panMask(secret)
                 else -> tailMask(secret)
@@ -110,6 +115,55 @@ object PiiMasker {
         return result
     }
 
+    /**
+     * Masks a flat set of tool arguments according to [policy], for an audit record or
+     * a response built from them.
+     *
+     * Non-string values (amounts, flags, timestamps) are kept as they are. An argument
+     * without an entry in the policy is treated as [FieldPolicy.FREE_TEXT], so a new
+     * argument is protected by default. The identifiers of the same call are handed to
+     * the free-text pass as known secrets: a reason that repeats the account id of the
+     * call is masked as well.
+     *
+     * @param arguments tool arguments by name
+     * @param policy    masking policy per argument name
+     * @return a new map with the same keys in the same order and masked values
+     */
+    fun maskArguments(arguments: Map<String, Any?>, policy: Map<String, FieldPolicy>): Map<String, Any?> {
+        val secrets = arguments
+            .filter { policy[it.key] in IDENTIFIER_POLICIES }
+            .values
+            .filterIsInstance<String>()
+            .filter(String::isNotBlank)
+        return arguments.mapValues { (name, value) ->
+            val text = value as? String ?: return@mapValues value
+            when (policy[name] ?: FieldPolicy.FREE_TEXT) {
+                FieldPolicy.PLAIN -> text
+                FieldPolicy.ACCOUNT_ID -> maskAccountId(text)
+                FieldPolicy.CARD_BIN -> maskCardBin(text)
+                FieldPolicy.IP_ADDRESS -> maskIp(text)
+                FieldPolicy.EMAIL -> maskEmail(text)
+                FieldPolicy.FREE_TEXT -> maskText(text, secrets)
+            }
+        }
+    }
+
+    /** How one argument is treated when an audit record or a response is built from it. */
+    enum class FieldPolicy {
+        /** Not personal data: kept as is. */
+        PLAIN,
+        /** An account identifier: keeps the last four characters. */
+        ACCOUNT_ID,
+        /** The first six digits of a card number: keeps the first two. */
+        CARD_BIN,
+        /** An IP address: keeps the network part. */
+        IP_ADDRESS,
+        /** An email address: keeps two characters of the local part and the domain. */
+        EMAIL,
+        /** Free text, such as a reason: known identifiers of the call and everything that looks like personal data are masked. */
+        FREE_TEXT,
+    }
+
     private fun tailMask(value: String): String {
         if (value.isEmpty()) return value
         if (value.length < 2 * VISIBLE_TAIL) return MASK_CHAR.toString().repeat(VISIBLE_TAIL)
@@ -118,6 +172,11 @@ object PiiMasker {
 
     private fun panMask(digits: String): String =
         MASK_CHAR.toString().repeat(digits.length - VISIBLE_TAIL) + digits.takeLast(VISIBLE_TAIL)
+
+    private fun isDottedQuad(value: String): Boolean {
+        val octets = value.split('.')
+        return octets.size == 4 && octets.all(::isOctet)
+    }
 
     private fun isOctet(octet: String): Boolean =
         octet.isNotEmpty() && octet.length <= 3 && octet.all(Char::isDigit) && octet.toInt() <= 255
