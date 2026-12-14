@@ -15,8 +15,19 @@ import kotlin.test.assertTrue
  * Boots the server in its default HTTP profile and drives it through the
  * Streamable HTTP transport exactly like a real MCP client would:
  * initialize, notifications/initialized, tools/list, tools/call.
+ *
+ * The audit log runs on an in-memory database in PostgreSQL compatibility mode;
+ * Flyway still creates its schema, so the migration is exercised on every run.
  */
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest(
+    webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
+    properties = [
+        "spring.datasource.url=jdbc:h2:mem:aegis-mcp;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DEFAULT_NULL_ORDERING=HIGH",
+        "spring.datasource.username=sa",
+        "spring.datasource.password=",
+        "spring.jpa.hibernate.ddl-auto=none",
+    ],
+)
 class McpServerHttpTest {
 
     @Autowired

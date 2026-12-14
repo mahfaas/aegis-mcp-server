@@ -2,7 +2,7 @@
 -- rows. Arguments and results are stored in masked form only.
 CREATE TABLE mcp_audit_log (
     id              BIGSERIAL     PRIMARY KEY,
-    occurred_at     TIMESTAMPTZ   NOT NULL,
+    occurred_at     TIMESTAMP WITH TIME ZONE NOT NULL,
     transport       VARCHAR(16)   NOT NULL,
     actor_id        VARCHAR(64)   NOT NULL,
     tool_name       VARCHAR(64)   NOT NULL,

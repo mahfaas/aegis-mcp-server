@@ -5,9 +5,46 @@ spring:
   application:
     name: aegis-mcp-server
 
+  # Audit log. Credentials come from the environment so that nothing secret is stored in the repository.
+  datasource:
+    url: ${AEGIS_AUDIT_DB_URL:jdbc:postgresql://localhost:5432/aegis_mcp}
+    username: ${AEGIS_AUDIT_DB_USER:aegis}
+    password: ${AEGIS_AUDIT_DB_PASSWORD:aegis}
+    hikari:
+      maximum-pool-size: 5
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      # Flyway owns the schema; Hibernate only checks that the mapping still matches it.
+      ddl-auto: validate
+
+  flyway:
+    enabled: true
+
   ai:
     mcp:
       server:
         name: aegis-mcp-server
         version: 0.1.0
         type: SYNC
+
+aegis:
+  http:
+    base-url: ${AEGIS_BASE_URL:http://localhost:8080}
+
+  audit:
+    enabled: true
+
+  rate-limit:
+    default:
+      calls: 60
+      period: 1m
+    tools:
+      # A check submits a real transaction to the engine, so it gets a smaller budget than the reads.
+      check_transaction:
+        calls: 20
+        period: 1m
+      flag_for_review:
+        calls: 5
+        period: 1m
