@@ -1,0 +1,48 @@
+services:
+  audit-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: aegis_mcp
+      POSTGRES_USER: aegis
+      POSTGRES_PASSWORD: ${AEGIS_AUDIT_DB_PASSWORD:-aegis}
+    volumes:
+      - audit-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aegis -d aegis_mcp"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  aegis-mcp-server:
+    build:
+      context: .
+      dockerfile: mcp-layer/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: http
+      AEGIS_AUDIT_DB_URL: jdbc:postgresql://audit-db:5432/aegis_mcp
+      AEGIS_AUDIT_DB_USER: aegis
+      AEGIS_AUDIT_DB_PASSWORD: ${AEGIS_AUDIT_DB_PASSWORD:-aegis}
+      # Required: compose refuses to start without it. Generate one with: openssl rand -hex 32
+      AEGIS_MCP_TOKEN: ${AEGIS_MCP_TOKEN:?set AEGIS_MCP_TOKEN before starting}
+      # Where Aegis Fraud-Shield listens. From inside the container the host is host.docker.internal.
+      AEGIS_BASE_URL: ${AEGIS_BASE_URL:-http://host.docker.internal:8080}
+    ports:
+      - "8081:8081"
+    depends_on:
+      audit-db:
+        condition: service_healthy
+    healthcheck:
+      # The image has neither curl nor wget; bash can speak plain HTTP.
+      test:
+        - CMD-SHELL
+        - >-
+          bash -c 'exec 3<>/dev/tcp/127.0.0.1/8081 && printf "GET /actuator/health HTTP/1.0\r\n\r\n" >&3'
+          | grep -q '"status":"UP"'
+      interval: 15s
+      timeout: 5s
+      retries: 8
+      start_period: 40s
+    restart: unless-stopped
+
+volumes:
+  audit-db:

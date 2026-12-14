@@ -1,0 +1,11 @@
+.git
+.gradle
+.kotlin
+.idea
+**/build/
+**/.gradle/
+**/out/
+logs/
+*.log
+.env
+*.bundle
