@@ -32,11 +32,13 @@ class AegisKotlinConventionsPlugin : Plugin<Project> {
 
             extensions.configure(KotlinJvmProjectExtension::class.java) {
                 compilerOptions {
-                    freeCompilerArgs.addAll(
-                        "-Xjsr305=strict",
-                        "-Xannotation-default-target=param-property",
-                        "-Xemit-jvm-type-annotations",
-                    )
+                freeCompilerArgs.addAll(
+                    "-Xjsr305=strict",
+                    "-Xannotation-default-target=param-property",
+                    "-Xemit-jvm-type-annotations",
+                    // Keep parameter names in the bytecode: framework annotations bind arguments by name.
+                    "-java-parameters",
+                )
                 }
             }
 

@@ -274,4 +274,39 @@ class McpToolsEndToEndTest {
         assertEquals("""{"accountId":"****8877","window":"7d"}""", row.argsMasked)
         assertEquals("/api/v1/audit/stats/account/ACC-998877?hours=168", takeAegisRequest().target)
     }
+    @Test
+    @DisplayName("resources expose the rule inventory and a single decision")
+    fun `resources expose rules and a decision`() {
+        stub(200, AUDIT_ENTRY)
+        stub(200, "[]")
+        stub(200, "[]")
+
+        val listed = rpc(60, "resources/list").path("result")
+        val resources = (0 until listed.path("resources").size()).map { listed.path("resources").get(it).path("uri").asString() }
+        val templatesResult = rpc(64, "resources/templates/list").path("result")
+        val templates = (0 until templatesResult.path("resourceTemplates").size()).map { templatesResult.path("resourceTemplates").get(it).path("uriTemplate").asString() }
+        // Static resources and URI templates are listed separately by the protocol.
+        assertEquals(listOf("aegis://rules"), resources)
+        assertEquals(listOf("aegis://decisions/{decisionId}"), templates)
+
+        val decision = rpc(61, "resources/read", """{"uri":"aegis://decisions/42"}""")
+            .path("result").path("contents")[0].path("text").asString()
+        assertEquals("****8877", json.readTree(decision).path("accountId").asString())
+        assertFalse(decision.contains("ACC-998877"), decision)
+
+        val rules = rpc(62, "resources/read", """{"uri":"aegis://rules"}""")
+            .path("result").path("contents")[0].path("text").asString()
+        assertEquals(0, json.readTree(rules).path("count").asInt())
+    }
+
+    @Test
+    @DisplayName("prompts/get renders the investigation workflow")
+    fun `prompts get renders the investigation workflow`() {
+        val messages = rpc(63, "prompts/get", """{"name":"investigate_account","arguments":{"accountId":"ACC-998877","decisionId":"42"}}""")
+            .path("result").path("messages")
+
+        assertEquals("user", messages[0].path("role").asString())
+        val text = messages[0].path("content").path("text").asString()
+        assertTrue(text.contains("`ACC-998877`") && text.contains("for decision 42"), text)
+    }
 }
