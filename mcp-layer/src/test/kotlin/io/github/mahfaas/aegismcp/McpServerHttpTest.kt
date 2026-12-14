@@ -26,6 +26,7 @@ import kotlin.test.assertTrue
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.jpa.hibernate.ddl-auto=none",
+        "aegis.security.token=test-token",
     ],
 )
 class McpServerHttpTest {
@@ -43,6 +44,7 @@ class McpServerHttpTest {
             .uri("/mcp")
             .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
             .header(HttpHeaders.ACCEPT, accept)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer test-token")
             .body(
                 """
                 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{
@@ -63,6 +65,7 @@ class McpServerHttpTest {
             .uri("/mcp")
             .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
             .header(HttpHeaders.ACCEPT, accept)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer test-token")
             .header("Mcp-Session-Id", sessionId)
             .body("""{"jsonrpc":"2.0","method":"notifications/initialized"}""")
             .exchange { _, response -> response.statusCode.value() }
@@ -84,6 +87,7 @@ class McpServerHttpTest {
             .uri("/mcp")
             .header(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
             .header(HttpHeaders.ACCEPT, accept)
+            .header(HttpHeaders.AUTHORIZATION, "Bearer test-token")
             .header("Mcp-Session-Id", sessionId)
             .body(body)
             .retrieve()

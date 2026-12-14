@@ -30,6 +30,7 @@ import kotlin.test.assertTrue
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.jpa.hibernate.ddl-auto=none",
+        "aegis.security.token=test-token",
     ],
 )
 class ToolCallPersistenceTest {

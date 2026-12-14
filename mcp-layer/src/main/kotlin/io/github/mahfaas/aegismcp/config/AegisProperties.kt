@@ -19,7 +19,21 @@ data class AegisProperties(
     val resilience: ResilienceSettings = ResilienceSettings(),
     val audit: AuditProperties = AuditProperties(),
     val rateLimit: RateLimitProperties = RateLimitProperties(),
+    val security: SecurityProperties = SecurityProperties(),
 ) {
+    /**
+     * Protection of the HTTP transport.
+     *
+     * @property token         bearer token every request must carry; the `http` profile does not start without it
+     * @property allowedOrigins origins a browser may call the server from, on top of local ones
+     * @property allowedHosts   host names the server answers to, on top of local ones
+     */
+    data class SecurityProperties(
+        val token: String = "",
+        val allowedOrigins: List<String> = emptyList(),
+        val allowedHosts: List<String> = emptyList(),
+    )
+
     /**
      * Switching the audit log off also switches the mutating tool off: it refuses to
      * act when its attempt cannot be recorded.

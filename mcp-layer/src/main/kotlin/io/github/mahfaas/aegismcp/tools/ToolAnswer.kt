@@ -86,6 +86,10 @@ data class CallContext(
         /** The stdio transport has no caller to authenticate: local process, fixed identity. */
         val STDIO = CallContext(transport = "stdio", actorId = "stdio")
 
+        /** The transport context an HTTP call receives: the name of the transport and the fingerprint of the caller. */
+        fun transportContext(transport: String, actorId: String): McpTransportContext =
+            McpTransportContext.create(mapOf(TRANSPORT_KEY to transport, ACTOR_KEY to actorId))
+
         /**
          * Reads the call context out of the MCP transport context. The stdio transport
          * carries no context at all, so an empty context means a local call.

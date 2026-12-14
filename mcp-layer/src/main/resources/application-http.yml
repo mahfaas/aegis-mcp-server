@@ -14,3 +14,13 @@ management:
     web:
       exposure:
         include: health,info,prometheus
+
+aegis:
+  # Every request to the HTTP transport must carry this token. The server refuses to
+  # start the http profile without it. Set it through the environment, never in the file.
+  security:
+    token: ${AEGIS_MCP_TOKEN:}
+    # Origins and host names a browser may use, on top of localhost. Needed only when
+    # the server is reached through a domain name or a reverse proxy.
+    allowed-origins: ${AEGIS_MCP_ALLOWED_ORIGINS:}
+    allowed-hosts: ${AEGIS_MCP_ALLOWED_HOSTS:}
