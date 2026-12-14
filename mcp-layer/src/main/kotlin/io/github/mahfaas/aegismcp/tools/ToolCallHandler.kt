@@ -5,6 +5,8 @@ import io.github.mahfaas.aegismcp.audit.AuditLogEntry
 import io.github.mahfaas.aegismcp.audit.AuditOutcome
 import io.github.mahfaas.aegismcp.audit.AuditPayloads
 import io.github.mahfaas.aegismcp.audit.AuditRecorder
+import io.github.mahfaas.aegismcp.observability.ToolCallTelemetry
+import io.github.mahfaas.aegismcp.observability.TraceIds
 import io.github.mahfaas.aegismcp.privacy.ArgumentValidator
 import io.github.mahfaas.aegismcp.privacy.PiiMasker
 import io.github.mahfaas.aegismcp.ratelimit.ToolRateLimiter
@@ -31,12 +33,17 @@ import java.time.Instant
  *
  * The answer is always a [CallToolResult] with the JSON payload as text, the same
  * payload as structured content, and `isError` set for every refusal or failure.
+ *
+ * The whole call runs inside one span, `mcp.tool <tool>`, which is closed with the
+ * outcome; the trace id of that span is stored in the audit record, so a record can be
+ * followed into the trace of its call.
  */
 @Component
 class ToolCallHandler(
     private val validator: ArgumentValidator,
     private val audit: AuditRecorder,
     private val rateLimiter: ToolRateLimiter,
+    private val telemetry: ToolCallTelemetry,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
     private val json: JsonMapper = JsonMapper.builder().findAndAddModules().build()
@@ -48,11 +55,31 @@ class ToolCallHandler(
         action: (A) -> ToolAnswer,
     ): CallToolResult {
         val started = System.nanoTime()
+        val span = telemetry.start(tool.name, tool.mutating)
+        val reported = Outcome()
+        val scope = telemetry.activate(span)
+        try {
+            return execute(tool, context, args, action, started, reported)
+        } finally {
+            scope.close()
+            val outcome = reported.value
+            telemetry.finish(span, tool.name, outcome, outcome !in NON_FAILURES, System.nanoTime() - started)
+        }
+    }
+
+    private fun <A : Any> execute(
+        tool: ToolDescriptor<A>,
+        context: McpTransportContext,
+        args: A,
+        action: (A) -> ToolAnswer,
+        started: Long,
+        reported: Outcome,
+    ): CallToolResult {
         val callSite = CallContext.of(context)
         val arguments = json.convertValue<Map<String, Any?>>(args)
 
         // Until the identifiers of the call are resolved, only its arguments can be masked.
-        val preflight = CurrentCall(tool, callSite, arguments, relatedSecrets = emptyList(), started)
+        val preflight = CurrentCall(tool, callSite, arguments, relatedSecrets = emptyList(), started, reported)
 
         if (!rateLimiter.tryAcquire(tool.name)) {
             return preflight.reply(AuditOutcome.RATE_LIMITED, CODE_RATE_LIMITED, error(CODE_RATE_LIMITED, tool.limitedMessage, null))
@@ -78,7 +105,7 @@ class ToolCallHandler(
             return preflight.reply(AuditOutcome.FAILED, CODE_INTERNAL_ERROR, error(CODE_INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE, null))
         }
 
-        val current = CurrentCall(tool, callSite, arguments, relatedSecrets, started)
+        val current = CurrentCall(tool, callSite, arguments, relatedSecrets, started, reported)
 
         tool.guard?.invoke(args)?.let { refusal ->
             return current.reply(
@@ -123,6 +150,11 @@ class ToolCallHandler(
         }
     }
 
+    /** The outcome a call ended with, for the meters and the span; `UNEXPECTED` when the call never reported one. */
+    private class Outcome {
+        var value: String = "UNEXPECTED"
+    }
+
     /** State of one tool call: what was asked, by whom, and how long it has been running. */
     private inner class CurrentCall(
         val tool: ToolDescriptor<*>,
@@ -130,6 +162,7 @@ class ToolCallHandler(
         arguments: Map<String, Any?>,
         relatedSecrets: List<String>,
         private val started: Long,
+        private val reported: Outcome,
     ) {
         private val maskedArguments = PiiMasker.maskArguments(arguments, tool.maskingPolicy, relatedSecrets)
 
@@ -146,6 +179,7 @@ class ToolCallHandler(
             decisionId: Long? = null,
             transactionId: String? = null,
         ): CallToolResult {
+            reported.value = outcome.name
             audit.record(entry(outcome, AuditPayloads.of(payload), errorCode, decisionId, transactionId))
             val result = CallToolResult.builder()
                 .addTextContent(json.writerWithDefaultPrettyPrinter().writeValueAsString(payload))
@@ -173,6 +207,7 @@ class ToolCallHandler(
             resultMasked = resultMasked,
             errorCode = errorCode,
             durationMs = Duration.ofNanos(System.nanoTime() - started).toMillis().toInt().coerceAtLeast(0),
+            traceId = TraceIds.current(),
         )
     }
 
@@ -246,5 +281,8 @@ class ToolCallHandler(
         const val CODE_INTERNAL_ERROR = "INTERNAL_ERROR"
         const val INTERNAL_ERROR_MESSAGE =
             "The tool failed unexpectedly. Nothing is known about the state in Aegis; try again or check the server logs."
+
+        /** The only outcomes that are not a failure as far as the span and the meters are concerned. */
+        val NON_FAILURES = setOf(AuditOutcome.SUCCESS.name, AuditOutcome.EXECUTED.name)
     }
 }

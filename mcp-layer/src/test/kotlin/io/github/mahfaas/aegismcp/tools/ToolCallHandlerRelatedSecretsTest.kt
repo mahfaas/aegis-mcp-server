@@ -5,10 +5,13 @@ import io.github.mahfaas.aegismcp.audit.AuditLogEntry
 import io.github.mahfaas.aegismcp.audit.AuditOutcome
 import io.github.mahfaas.aegismcp.audit.AuditRecorder
 import io.github.mahfaas.aegismcp.config.AegisProperties
+import io.github.mahfaas.aegismcp.observability.ToolCallTelemetry
 import io.github.mahfaas.aegismcp.privacy.ArgumentValidator
 import io.github.mahfaas.aegismcp.privacy.PiiMasker.FieldPolicy
 import io.github.mahfaas.aegismcp.ratelimit.ToolRateLimiter
 import io.modelcontextprotocol.common.McpTransportContext
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.opentelemetry.api.OpenTelemetry
 import jakarta.validation.constraints.Positive
 import jakarta.validation.constraints.Size
 import org.junit.jupiter.api.BeforeEach
@@ -49,9 +52,10 @@ class ToolCallHandlerRelatedSecretsTest {
     fun setUp() {
         audit.entries.clear()
         handler = ToolCallHandler(
-            ArgumentValidator.withEnglishMessages(),
-            audit,
-            ToolRateLimiter(
+            validator = ArgumentValidator.withEnglishMessages(),
+            telemetry = ToolCallTelemetry(SimpleMeterRegistry(), OpenTelemetry.noop()),
+            audit = audit,
+            rateLimiter = ToolRateLimiter(
                 AegisProperties(
                     rateLimit = AegisProperties.RateLimitProperties(
                         default = AegisProperties.ToolLimit(calls = 10_000, period = Duration.ofHours(1)),

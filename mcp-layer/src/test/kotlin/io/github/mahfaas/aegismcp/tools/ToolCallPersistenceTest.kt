@@ -69,7 +69,8 @@ class ToolCallPersistenceTest {
         assertEquals("""{"accountId":"****8877"}""", row.argsMasked)
         assertEquals("""{"verdict":"APPROVED"}""", row.resultMasked)
         assertNull(row.errorCode)
-        assertNull(row.traceId)
+        val traceId = row.traceId
+        assertTrue(traceId != null && Regex("[0-9a-f]{32}").matches(traceId), "trace id was $traceId")
 
         // The agent reads the same payload as text, laid out over several lines.
         val text = (result.content().first() as TextContent).text()

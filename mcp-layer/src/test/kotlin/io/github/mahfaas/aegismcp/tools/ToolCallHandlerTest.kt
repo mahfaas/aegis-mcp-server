@@ -5,10 +5,13 @@ import io.github.mahfaas.aegismcp.audit.AuditLogEntry
 import io.github.mahfaas.aegismcp.audit.AuditOutcome
 import io.github.mahfaas.aegismcp.audit.AuditRecorder
 import io.github.mahfaas.aegismcp.config.AegisProperties
+import io.github.mahfaas.aegismcp.observability.ToolCallTelemetry
 import io.github.mahfaas.aegismcp.privacy.ArgumentValidator
 import io.github.mahfaas.aegismcp.privacy.PiiMasker.FieldPolicy
 import io.github.mahfaas.aegismcp.ratelimit.ToolRateLimiter
 import io.modelcontextprotocol.common.McpTransportContext
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry
+import io.opentelemetry.sdk.OpenTelemetrySdk
 import io.modelcontextprotocol.spec.McpSchema.CallToolResult
 import io.modelcontextprotocol.spec.McpSchema.TextContent
 import jakarta.validation.constraints.NotBlank
@@ -61,6 +64,7 @@ class ToolCallHandlerTest {
         }
     }
 
+    private val registry = SimpleMeterRegistry()
     private val events = CopyOnWriteArrayList<String>()
     private lateinit var recorder: CapturingRecorder
     private lateinit var handler: ToolCallHandler
@@ -89,6 +93,7 @@ class ToolCallHandlerTest {
         recorder = CapturingRecorder(events)
         handler = ToolCallHandler(
             validator = ArgumentValidator.withEnglishMessages(),
+            telemetry = ToolCallTelemetry(registry, OpenTelemetrySdk.builder().build()),
             audit = recorder,
             rateLimiter = ToolRateLimiter(
                 AegisProperties(
@@ -284,6 +289,29 @@ class ToolCallHandlerTest {
             assertTrue(result.isError() == true)
             assertEquals("AUDIT_UNAVAILABLE", errorOf(result)["code"])
             assertEquals(0, calls.get())
+        }
+    }
+
+    @Nested
+    @DisplayName("meters and traces")
+    inner class Telemetry {
+
+        @Test
+        fun `counts every call in the meters by tool and outcome`() {
+            handler.handle(sample, httpCall, validArgs) { ok() }
+            handler.handle(sample, httpCall, SampleArgs(" ", 1)) { ok() }
+
+            assertEquals(1.0, registry.get("aegis.mcp.tool.calls").tags("tool", "sample_tool", "outcome", "SUCCESS").counter().count())
+            assertEquals(1.0, registry.get("aegis.mcp.tool.calls").tags("tool", "sample_tool", "outcome", "VALIDATION_FAILED").counter().count())
+            assertEquals(1L, registry.get("aegis.mcp.tool.duration").tags("tool", "sample_tool", "outcome", "SUCCESS").timer().count())
+        }
+
+        @Test
+        fun `stores the trace id of the call in the audit record`() {
+            handler.handle(sample, httpCall, validArgs) { ok() }
+
+            val traceId = recorder.writes.single().first.traceId
+            assertTrue(traceId != null && Regex("[0-9a-f]{32}").matches(traceId), "trace id was $traceId")
         }
     }
 

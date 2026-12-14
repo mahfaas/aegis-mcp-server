@@ -40,6 +40,9 @@ resilience4j-micrometer = { module = "io.github.resilience4j:resilience4j-microm
 mockwebserver3 = { module = "com.squareup.okhttp3:mockwebserver3", version.ref = "okhttp" }
 
 kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
+micrometer-core = { module = "io.micrometer:micrometer-core" }
+opentelemetry-api = { module = "io.opentelemetry:opentelemetry-api" }
+opentelemetry-sdk = { module = "io.opentelemetry:opentelemetry-sdk" }
 kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5" }
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 micrometer-registry-prometheus = { module = "io.micrometer:micrometer-registry-prometheus" }
