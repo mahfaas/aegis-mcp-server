@@ -8,6 +8,8 @@ data class TriggeredRule(
     val rule: String,
     /** Why the rule fired, with the values it compared at the time of the decision. Personal data is masked. */
     val explanation: String,
+    /** What the rule does in general, from the rule inventory; absent when the inventory could not be read. */
+    val description: String? = null,
 )
 
 /** Reads the reason strings of the engine, which are formatted as `[RULE_NAME] explanation`. */

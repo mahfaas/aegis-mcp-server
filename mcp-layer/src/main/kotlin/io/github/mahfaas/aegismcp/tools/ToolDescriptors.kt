@@ -23,4 +23,27 @@ object ToolDescriptors {
         limitedMessage = "The transaction check budget for this period is used up. Wait a minute before checking another transaction.",
         validationHint = "accountId, cardBin (6 digits), amount (> 0), currency (3 letters) and country (2 letters) are required.",
     )
+
+    val EXPLAIN_DECISION = ToolDescriptor<ExplainDecisionArgs>(
+        name = "explain_decision",
+        maskingPolicy = mapOf("decisionId" to FieldPolicy.PLAIN, "transactionId" to FieldPolicy.PLAIN),
+        validationHint = "Pass a decisionId, or a transactionId when no decision id is known.",
+    )
+
+    val GET_ACCOUNT_ACTIVITY = ToolDescriptor<ActivityArgs>(
+        name = "get_account_activity",
+        maskingPolicy = mapOf("accountId" to FieldPolicy.ACCOUNT_ID, "window" to FieldPolicy.PLAIN),
+    )
+
+    val LIST_RULES = ToolDescriptor<Unit>(
+        name = "list_rules",
+        maskingPolicy = emptyMap(),
+    )
+
+    val GET_RULE = ToolDescriptor<RuleArgs>(
+        name = "get_rule",
+        maskingPolicy = mapOf("name" to FieldPolicy.PLAIN),
+    )
+    // flag_for_review is the one mutating tool; its descriptor lives in ReviewTools because
+    // it resolves identifiers through the Aegis client.
 }
