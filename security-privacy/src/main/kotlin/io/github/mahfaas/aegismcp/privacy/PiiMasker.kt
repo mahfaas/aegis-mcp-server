@@ -29,6 +29,10 @@ object PiiMasker {
     private val digitRunPattern =
         Regex("""(?<![\w.\-])((?:\d[ -]?)*\d)(?!\.?\d)(?![A-Za-z_])""")
 
+    /** Six digits introduced by the word BIN, e.g. `Card BIN 411111` or `bin: 411111`. */
+    private val namedBinPattern =
+        Regex("""(?i)(\bBIN\b[ :#-]{0,3})(\d{6})(?!\d)""")
+
     /** Policies whose values identify a person and must not survive inside free text of the same call. */
     private val IDENTIFIER_POLICIES =
         setOf(FieldPolicy.ACCOUNT_ID, FieldPolicy.CARD_BIN, FieldPolicy.IP_ADDRESS, FieldPolicy.EMAIL)
@@ -84,9 +88,11 @@ object PiiMasker {
      * which mention the account id verbatim.
      *
      * Order matters: [knownSecrets] are replaced first, then email addresses, then card
-     * numbers, then IPv4 addresses. Card numbers are accepted only when the Luhn check
-     * passes, so long numeric runs that are not PANs (epoch timestamps, transaction ids)
-     * are left alone in all but one case out of ten.
+     * numbers that pass the Luhn check, then card BINs named as such, then IPv4 addresses.
+     * A card number is accepted only when the Luhn check passes, so long numeric runs
+     * that are not PANs (epoch timestamps, transaction ids) are left alone in all but
+     * one case out of ten. A BIN is six digits, too short to tell from a threshold, so
+     * it is masked only when the text names it: `Card BIN 411111`.
      *
      * @param knownSecrets identifiers that belong to the current request (account id, card
      *   BIN) and must not survive anywhere in the text, whatever the surrounding format
@@ -108,6 +114,7 @@ object PiiMasker {
             val digits = match.groupValues[1].filter(Char::isDigit)
             if (digits.length in PAN_MIN_LENGTH..PAN_MAX_LENGTH && luhnValid(digits)) panMask(digits) else match.value
         }
+        result = namedBinPattern.replace(result) { "${it.groupValues[1]}${maskCardBin(it.groupValues[2])}" }
         result = ipv4Pattern.replace(result) { match ->
             val candidate = match.groupValues[1]
             if (candidate.split('.').all(::isOctet)) maskIp(candidate) else match.value
@@ -125,15 +132,23 @@ object PiiMasker {
      * the free-text pass as known secrets: a reason that repeats the account id of the
      * call is masked as well.
      *
-     * @param arguments tool arguments by name
-     * @param policy    masking policy per argument name
+     * @param arguments    tool arguments by name
+     * @param policy       masking policy per argument name
+     * @param extraSecrets identifiers that belong to the call without being among its
+     *                    arguments, such as the account of the decision a tool acts on
      * @return a new map with the same keys in the same order and masked values
      */
-    fun maskArguments(arguments: Map<String, Any?>, policy: Map<String, FieldPolicy>): Map<String, Any?> {
-        val secrets = arguments
-            .filter { policy[it.key] in IDENTIFIER_POLICIES }
-            .values
-            .filterIsInstance<String>()
+    fun maskArguments(
+        arguments: Map<String, Any?>,
+        policy: Map<String, FieldPolicy>,
+        extraSecrets: Collection<String> = emptyList(),
+    ): Map<String, Any?> {
+        val secrets = (
+            arguments
+                .filter { policy[it.key] in IDENTIFIER_POLICIES }
+                .values
+                .filterIsInstance<String>() + extraSecrets
+            )
             .filter(String::isNotBlank)
         return arguments.mapValues { (name, value) ->
             val text = value as? String ?: return@mapValues value

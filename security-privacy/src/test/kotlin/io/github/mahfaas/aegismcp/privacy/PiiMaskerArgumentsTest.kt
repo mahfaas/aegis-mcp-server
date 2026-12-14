@@ -108,6 +108,17 @@ class PiiMaskerArgumentsTest {
         }
 
         @Test
+        fun `hides identifiers of the call that are not among the arguments`() {
+            val masked = PiiMasker.maskArguments(
+                mapOf("decisionId" to "42", "reason" to "Card of ACC-998877 was stolen"),
+                mapOf("decisionId" to FieldPolicy.PLAIN, "reason" to FieldPolicy.FREE_TEXT),
+                extraSecrets = listOf("ACC-998877"),
+            )
+
+            assertEquals("Card of ****8877 was stolen", masked["reason"])
+        }
+
+        @Test
         fun `does not treat a plain argument as a secret for free text`() {
             val masked = PiiMasker.maskArguments(
                 mapOf("ruleName" to "VELOCITY", "reason" to "VELOCITY fired twice"),

@@ -121,6 +121,19 @@ class PiiMaskerTest {
         }
 
         @Test
+        fun `masks a card BIN that the text names`() {
+            assertEquals("Card BIN 41**** is blacklisted", PiiMasker.maskText("Card BIN 411111 is blacklisted"))
+            assertEquals("bin: 42****", PiiMasker.maskText("bin: 427600"))
+        }
+
+        @Test
+        fun `leaves a six-digit number alone when nothing names it a BIN`() {
+            val text = "threshold 100000 exceeded by 150000"
+
+            assertEquals(text, PiiMasker.maskText(text))
+        }
+
+        @Test
         fun `masks emails and IPv4 addresses in a sentence`() {
             assertEquals(
                 "contact jo***@example.com from 203.0.113.*",
