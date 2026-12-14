@@ -23,6 +23,7 @@ dependencies {
 
     testImplementation(libs.spring.boot.starter.webmvc.test)
     testImplementation(libs.spring.boot.starter.data.jpa.test)
+    testImplementation(libs.mockwebserver3)
     testRuntimeOnly(libs.h2)
 }
 
