@@ -23,7 +23,9 @@ import java.time.Instant
  * 1. **Rate limit** — a call over the budget of its tool is refused before anything else.
  * 2. **Validation** — arguments are checked before they are used anywhere.
  * 3. **Write-ahead record** (mutating tools) — the attempt is stored synchronously;
- *    if that fails the tool refuses to act.
+ *    if that fails the tool refuses to act. A tool's own precondition (for flag_for_review
+ *    the confirmation of the user) is checked just before, so a refused call leaves no
+ *    attempt behind.
  * 4. **The call itself** — failures from Aegis are translated into answers for the agent.
  * 5. **Audit** — every call ends with one audit record; arguments are stored masked.
  *
@@ -45,18 +47,43 @@ class ToolCallHandler(
         args: A,
         action: (A) -> ToolAnswer,
     ): CallToolResult {
-        val current = CurrentCall(tool, CallContext.of(context), json.convertValue<Map<String, Any?>>(args))
+        val started = System.nanoTime()
+        val callSite = CallContext.of(context)
+        val arguments = json.convertValue<Map<String, Any?>>(args)
+
+        // Until the identifiers of the call are resolved, only its arguments can be masked.
+        val preflight = CurrentCall(tool, callSite, arguments, relatedSecrets = emptyList(), started)
 
         if (!rateLimiter.tryAcquire(tool.name)) {
-            return current.reply(AuditOutcome.RATE_LIMITED, CODE_RATE_LIMITED, error(CODE_RATE_LIMITED, tool.limitedMessage, null))
+            return preflight.reply(AuditOutcome.RATE_LIMITED, CODE_RATE_LIMITED, error(CODE_RATE_LIMITED, tool.limitedMessage, null))
         }
 
         val validation = validator.validate(args)
         if (!validation.isValid) {
-            return current.reply(
+            return preflight.reply(
                 AuditOutcome.VALIDATION_FAILED,
                 CODE_INVALID_ARGUMENTS,
                 error(CODE_INVALID_ARGUMENTS, "Invalid arguments: ${validation.summary()}.", tool.validationHint),
+            )
+        }
+
+        // Identifiers the tool knows but the agent did not pass, resolved before anything is recorded or executed.
+        val relatedSecrets = try {
+            tool.relatedSecrets?.invoke(args).orEmpty()
+        } catch (e: AegisClientException) {
+            val failure = e.asFailure()
+            return preflight.reply(failure.outcome, failure.code, error(failure.code, failure.message, failure.hint))
+        } catch (e: RuntimeException) {
+            log.error("Tool '{}' failed while resolving its identifiers", tool.name, e)
+            return preflight.reply(AuditOutcome.FAILED, CODE_INTERNAL_ERROR, error(CODE_INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE, null))
+        }
+
+        val current = CurrentCall(tool, callSite, arguments, relatedSecrets, started)
+
+        tool.guard?.invoke(args)?.let { refusal ->
+            return current.reply(
+                refusal.outcome, refusal.code, error(refusal.code, refusal.message, refusal.hint),
+                refusal.decisionId, refusal.transactionId,
             )
         }
 
@@ -92,11 +119,7 @@ class ToolCallHandler(
         } catch (e: RuntimeException) {
             // Only the server log sees the exception: its message may name internal classes.
             log.error("Tool '{}' failed unexpectedly", tool.name, e)
-            current.reply(
-                AuditOutcome.FAILED,
-                CODE_INTERNAL_ERROR,
-                error(CODE_INTERNAL_ERROR, "The tool failed unexpectedly. Nothing is known about the state in Aegis; try again or check the server logs.", null),
-            )
+            current.reply(AuditOutcome.FAILED, CODE_INTERNAL_ERROR, error(CODE_INTERNAL_ERROR, INTERNAL_ERROR_MESSAGE, null))
         }
     }
 
@@ -105,9 +128,10 @@ class ToolCallHandler(
         val tool: ToolDescriptor<*>,
         val callSite: CallContext,
         arguments: Map<String, Any?>,
+        relatedSecrets: List<String>,
+        private val started: Long,
     ) {
-        private val started = System.nanoTime()
-        private val maskedArguments = PiiMasker.maskArguments(arguments, tool.maskingPolicy)
+        private val maskedArguments = PiiMasker.maskArguments(arguments, tool.maskingPolicy, relatedSecrets)
 
         /** Stores the attempt of a mutating tool before it acts. */
         fun recordAttempt(): Boolean = audit.recordNow(entry(AuditOutcome.ATTEMPTED, null, null, null, null))
@@ -220,5 +244,7 @@ class ToolCallHandler(
         const val CODE_INVALID_ARGUMENTS = "INVALID_ARGUMENTS"
         const val CODE_AUDIT_UNAVAILABLE = "AUDIT_UNAVAILABLE"
         const val CODE_INTERNAL_ERROR = "INTERNAL_ERROR"
+        const val INTERNAL_ERROR_MESSAGE =
+            "The tool failed unexpectedly. Nothing is known about the state in Aegis; try again or check the server logs."
     }
 }

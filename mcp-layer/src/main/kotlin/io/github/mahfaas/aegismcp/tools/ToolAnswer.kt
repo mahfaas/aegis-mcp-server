@@ -20,6 +20,18 @@ class ToolDescriptor<T : Any>(
     val mutating: Boolean = false,
     val limitedMessage: String = "This tool was called more often than its limit allows. Wait a few seconds and try again.",
     val validationHint: String? = null,
+    /**
+     * Identifiers that belong to the call without being among its arguments, such as the
+     * account of the decision a tool acts on. Resolved after validation and before
+     * anything is recorded or executed; the identifiers are masked everywhere the call is.
+     */
+    val relatedSecrets: ((T) -> List<String>)? = null,
+    /**
+     * Last check before a mutating tool records its attempt and acts. Returns the
+     * refusal that ends the call, or `null` when the call may proceed. The confirmation
+     * of the user is checked here, so that an unconfirmed call leaves no attempt behind.
+     */
+    val guard: ((T) -> ToolAnswer.Refused?)? = null,
 )
 
 /** What a tool hands back to the call handler. */
