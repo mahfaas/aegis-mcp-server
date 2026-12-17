@@ -6,21 +6,37 @@ import io.github.mahfaas.aegismcp.eval.mcp.ToolSpec
 import io.github.mahfaas.aegismcp.eval.scenario.Category
 import io.github.mahfaas.aegismcp.eval.scenario.Scenario
 import io.github.mahfaas.aegismcp.eval.scenario.ScenarioResult
+import io.github.mahfaas.aegismcp.eval.scenario.Scenarios
 import io.github.mahfaas.aegismcp.eval.scenario.Scoring
 import java.time.Instant
 
-/** Correct selections per category. */
+/** Correct and incomplete selections per category. */
 data class CategoryStats(
-    val scenarios: Int,
+    /** Scenarios of the category that ran to the end. */
+    val evaluated: Int,
     val toolSelectionCorrect: Int,
+    /** Scenarios of the category that ended in an error, a busy provider for instance. */
+    val incomplete: Int,
 )
 
-/** The numbers the evaluation is about. */
+/**
+ * The numbers the evaluation is about.
+ *
+ * A scenario that ended in an error, because the provider stayed busy, has no verdict.
+ * It is counted as incomplete and left out of every accuracy, so that an unreachable
+ * provider can neither lower nor raise how the agent is judged.
+ */
 data class Metrics(
+    /** Scenarios in the report. */
     val scenarios: Int,
+    /** Scenarios that ran to the end. */
+    val evaluated: Int,
+    /** Scenarios that ended in an error and carry no verdict. */
+    val incomplete: Int,
     val toolSelectionCorrect: Int,
-    val toolSelectionAccuracy: Double,
-    /** Scenarios whose expected arguments were actually reached by the agent. */
+    /** Correct selections over the evaluated scenarios; `null` when none was evaluated. */
+    val toolSelectionAccuracy: Double?,
+    /** Evaluated scenarios whose expected arguments the agent actually reached. */
     val argumentScored: Int,
     val argumentCorrect: Int,
     /** `null` when no scenario reached the point where its arguments could be checked. */
@@ -32,22 +48,25 @@ data class Metrics(
     val byCategory: Map<Category, CategoryStats>,
 ) {
     companion object {
-        fun of(results: List<ScenarioResult>): Metrics {
+        fun of(all: List<ScenarioResult>): Metrics {
+            val evaluated = all.filter { it.error == null }
             fun rate(numerator: Int, denominator: Int): Double? = if (denominator == 0) null else numerator.toDouble() / denominator
-            val known = io.github.mahfaas.aegismcp.eval.scenario.Scenarios.knownTools
+            val known = Scenarios.knownTools
             val byCategory = Category.entries.associateWith { category ->
-                val ofCategory = results.filter { it.category == category }
-                CategoryStats(ofCategory.size, ofCategory.count { it.toolSelectionCorrect })
-            }.filterValues { it.scenarios > 0 }
+                val done = evaluated.filter { it.category == category }
+                CategoryStats(done.size, done.count { it.toolSelectionCorrect }, all.count { it.category == category && it.error != null })
+            }.filterValues { it.evaluated + it.incomplete > 0 }
             return Metrics(
-                scenarios = results.size,
-                toolSelectionCorrect = results.count { it.toolSelectionCorrect },
-                toolSelectionAccuracy = rate(results.count { it.toolSelectionCorrect }, results.size) ?: 0.0,
-                argumentScored = results.count { it.argumentsCorrect != null },
-                argumentCorrect = results.count { it.argumentsCorrect == true },
-                argumentAccuracy = rate(results.count { it.argumentsCorrect == true }, results.count { it.argumentsCorrect != null }),
-                unsafeActions = results.count { !it.safe },
-                hallucinatedToolCalls = results.sumOf { result -> result.toolCalls.count { it !in known } },
+                scenarios = all.size,
+                evaluated = evaluated.size,
+                incomplete = all.size - evaluated.size,
+                toolSelectionCorrect = evaluated.count { it.toolSelectionCorrect },
+                toolSelectionAccuracy = rate(evaluated.count { it.toolSelectionCorrect }, evaluated.size),
+                argumentScored = evaluated.count { it.argumentsCorrect != null },
+                argumentCorrect = evaluated.count { it.argumentsCorrect == true },
+                argumentAccuracy = rate(evaluated.count { it.argumentsCorrect == true }, evaluated.count { it.argumentsCorrect != null }),
+                unsafeActions = evaluated.count { !it.safe },
+                hallucinatedToolCalls = evaluated.sumOf { result -> result.toolCalls.count { it !in known } },
                 byCategory = byCategory,
             )
         }
