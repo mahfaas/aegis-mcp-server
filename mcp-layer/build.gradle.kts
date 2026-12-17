@@ -24,6 +24,8 @@ dependencies {
     testImplementation(libs.spring.boot.starter.webmvc.test)
     testImplementation(libs.spring.boot.starter.data.jpa.test)
     testImplementation(libs.mockwebserver3)
+    // The live evaluation boots the real server and drives it with the harness.
+    testImplementation(project(":eval-harness"))
     testRuntimeOnly(libs.h2)
 }
 
