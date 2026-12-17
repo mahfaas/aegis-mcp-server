@@ -67,6 +67,25 @@ class ResumeTest {
         assertFailsWith<IllegalStateException> { Resume.previous(directory) }
     }
 
+    @Test
+    fun `a report written by an earlier version still yields its results`() {
+        // The summary of that report has a different shape; the results are what a resumed run needs.
+        val results = listOf(result("A1", true), result("B1", false, "ProviderBusy: busy"))
+        val json = tools.jackson.databind.json.JsonMapper.builder().findAndAddModules().build()
+        directory.resolve("eval-report.json").toFile().writeText(
+            """{"model":"older","serverName":"aegis-mcp-server","serverVersion":"0.1.0","startedAt":"2026-12-17T10:00:00Z",
+               "durationMs":5,"llmRequests":2,"systemPrompt":"p",
+               "metrics":{"scenarios":2,"toolSelectionCorrect":1},
+               "results":${json.writeValueAsString(results)}}""",
+        )
+
+        val previous = Resume.previous(directory)!!
+
+        assertEquals(2, previous.results.size)
+        assertEquals(1, previous.metrics.evaluated)
+        assertEquals(listOf("B1"), Resume.pending(previous, Scenarios.all).map { it.id })
+    }
+
     private fun report(results: List<ScenarioResult>): EvaluationReport = EvaluationReport(
         model = "m",
         serverName = "aegis-mcp-server",
