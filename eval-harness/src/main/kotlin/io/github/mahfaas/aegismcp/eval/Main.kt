@@ -40,16 +40,21 @@ fun main(args: Array<String>) {
         val chat = ChatClient(options.models, options.apiKey, options.llmBaseUrl, Duration.ofMillis(options.pacingMs))
         val agent = ToolCallingAgent(chat, json)
         val executor = ToolExecutor { call -> server.callTool(call.name, call.arguments(json)) }
-        val scenarios = Scenarios.all.filter { options.only.isEmpty() || it.id in options.only }
+        val selected = Scenarios.all.filter { options.only.isEmpty() || it.id in options.only }
+        val out = Path.of(options.out)
+        val previous = if (options.resume) Resume.previous(out) else null
+        val pending = Resume.pending(previous, selected)
+        if (previous != null) {
+            println("Resuming: ${selected.size - pending.size} of ${selected.size} scenario results are kept, ${pending.size} run again")
+        }
 
         val evaluated = Evaluator(agent, tools, executor)
-            .evaluate(scenarios, options.model, serverName, serverVersion) { chat.requestCount }
+            .evaluate(pending, options.model, serverName, serverVersion) { chat.requestCount }
         // The report names the model that actually answered, not the one that was asked for first.
         val answeredWith = chat.answeredBy.entries.joinToString(", ") { "${it.key} (${it.value} turns)" }
             .ifEmpty { "none: no request was answered" }
-        val report = evaluated.copy(model = answeredWith)
-
-        val out = Path.of(options.out)
+        val run = evaluated.copy(model = answeredWith)
+        val report = previous?.let { Resume.merge(it, run).copy(model = run.model) } ?: run
         ReportWriter.writeJson(report, out)
         ReportWriter.writeMarkdown(report, out)
         println(ReportWriter.markdown(report))
@@ -69,6 +74,7 @@ class Options(
     val stubAegisPort: Int?,
     val only: Set<String>,
     val pacingMs: Long,
+    val resume: Boolean,
 ) {
     /** Bearer token of the server under test. */
     val token: String? get() = System.getenv("AEGIS_MCP_TOKEN")
@@ -105,6 +111,7 @@ class Options(
                 stubAegisPort = map["stub-aegis"]?.takeIf { it.isNotEmpty() }?.toIntOrNull(),
                 only = map["only"].orEmpty().split(',').filter { it.isNotBlank() }.toSet(),
                 pacingMs = map["pacing"]?.toLongOrNull() ?: 3_500L,
+                resume = map["resume"] != null,
             )
         }
 
@@ -117,6 +124,7 @@ class Options(
               --stub-aegis <port>   start a stand-in for Aegis on that port before evaluating
               --only A1,B2          run a subset of the scenarios
               --pacing <ms>         minimum pause between chat requests (default 3500)
+              --resume              keep the results of the report in --out and run only what is missing
             Environment: AEGIS_MCP_TOKEN is the bearer token of the server;
                          OPENROUTER_API_KEY is the key of the chat provider.
             """.trimIndent()

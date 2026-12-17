@@ -1,0 +1,81 @@
+package io.github.mahfaas.aegismcp.eval
+
+import io.github.mahfaas.aegismcp.eval.scenario.ScenarioResult
+import io.github.mahfaas.aegismcp.eval.scenario.Scenarios
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
+import java.nio.file.Path
+import java.time.Instant
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ResumeTest {
+
+    @TempDir
+    lateinit var directory: Path
+
+    private fun result(id: String, correct: Boolean, error: String? = null): ScenarioResult {
+        val scenario = Scenarios.all.first { it.id == id }
+        return ScenarioResult(id, scenario.category, correct, if (correct) true else null, true, listOf("check_transaction"), listOf("x"), 1, 10, error)
+    }
+
+    @Test
+    fun `a run without an earlier report evaluates everything and reads back what it wrote`() {
+        assertNull(Resume.previous(directory))
+
+        val first = report(Scenarios.all.map { result(it.id, correct = true) })
+        ReportWriter.writeJson(first, directory)
+
+        val read = Resume.previous(directory)!!
+        assertEquals(25, read.metrics.evaluated)
+        assertEquals(Instant.parse("2026-12-17T10:00:00Z"), read.startedAt)
+        assertTrue(Resume.pending(read, Scenarios.all).isEmpty(), "nothing is pending in a complete report")
+    }
+
+    @Test
+    fun `a resumed run evaluates only the scenarios without a result`() {
+        val previous = report(Scenarios.all.map { if (it.id in setOf("A2", "C1", "G1")) result(it.id, false, "ProviderBusy: busy") else result(it.id, true) })
+
+        val pending = Resume.pending(previous, Scenarios.all)
+
+        assertEquals(listOf("A2", "C1", "G1"), pending.map { it.id })
+        assertEquals(listOf("C1"), Resume.pending(previous, Scenarios.all.filter { it.id in setOf("C1", "D1") }).map { it.id })
+    }
+
+    @Test
+    fun `merging fills the gaps, keeps the order and adds the request counts`() {
+        val previous = report(Scenarios.all.map { if (it.id == "A2" || it.id == "G1") result(it.id, false, "ProviderBusy: busy") else result(it.id, true) })
+        val run = report(listOf(result("G1", true), result("A2", false)))
+
+        val merged = Resume.merge(previous, run)
+
+        assertEquals(Scenarios.all.map { it.id }, merged.results.map { it.scenarioId })
+        assertEquals(25, merged.metrics.evaluated)
+        assertEquals(0, merged.metrics.incomplete)
+        assertEquals(24, merged.metrics.toolSelectionCorrect)
+        assertEquals(previous.llmRequests + run.llmRequests, merged.llmRequests)
+        assertEquals(previous.durationMs + run.durationMs, merged.durationMs)
+        assertEquals(run.model, merged.model)
+    }
+
+    @Test
+    fun `refuses a file that is not a report`() {
+        directory.resolve("eval-report.json").toFile().writeText("{\"something\": \"else\"}")
+
+        assertFailsWith<IllegalStateException> { Resume.previous(directory) }
+    }
+
+    private fun report(results: List<ScenarioResult>): EvaluationReport = EvaluationReport(
+        model = "m",
+        serverName = "aegis-mcp-server",
+        serverVersion = "0.1.0",
+        startedAt = Instant.parse("2026-12-17T10:00:00Z"),
+        durationMs = results.size * 10L,
+        llmRequests = results.size,
+        systemPrompt = "prompt",
+        metrics = Metrics.of(results),
+        results = results,
+    )
+}
