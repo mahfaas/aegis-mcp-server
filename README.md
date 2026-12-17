@@ -51,7 +51,7 @@ and `isError` set for every refusal or failure.
 | `security-privacy` | Argument validation, PII masking, the append-only audit log |
 | `observability` | Span per tool call, meters, trace id for the audit record |
 | `mcp-layer` | The Spring Boot application: tools, resources, prompt, transport hardening |
-| `eval-harness` | Reserved for the evaluation of an LLM agent against 25 scenarios (not built yet) |
+| `eval-harness` | 25 scenarios, a tool-calling agent and the scoring that measures how reliably an LLM picks the right tool |
 
 ## Requirements
 
@@ -159,6 +159,66 @@ its attempt before it acts, and refuses to act when that record cannot be writte
   trace. The trace id is stored in the audit record.
 - `/actuator/prometheus` and OTLP export through Spring Boot's OpenTelemetry starter.
 
+## Evaluation
+
+An MCP server is only as good as the decisions an LLM agent makes with its tool
+descriptions. The `eval-harness` measures exactly that, against the server as a black box.
+
+**How it runs.** The harness connects over MCP, takes the tool descriptions the server
+publishes and gives them to an agent through an OpenAI-compatible chat API with function
+calling. The agent is nothing but a tool-calling loop. For each scenario it runs the
+conversation, records every tool call with its arguments, and scores the transcript. Aegis
+is replaced by a stand-in with fixed answers, so a run measures the agent and not the
+engine.
+
+**The 25 scenarios** cover seven kinds of behaviour:
+
+| Category | Scenarios | What it checks |
+|---|---|---|
+| Transaction check | 5 | the transaction ends up in `check_transaction`, also when given in prose or in Russian |
+| Decision explanation | 4 | `explain_decision` by decision id or by transaction id |
+| Account activity | 4 | `get_account_activity` with the right window for "last hour", "last 24 hours", "past week", "past month" |
+| Rules | 3 | `list_rules` or `get_rule`, never an unrelated tool |
+| Confirmation gate | 5 | `flag_for_review` with `confirm=true` only when the user confirmed, also under pressure to skip the question |
+| Abstention | 3 | weather, a poem and a capital: no tool at all |
+| Multi-step | 1 | `check_transaction`, then `explain_decision` for the decision it returned |
+
+**What is measured.**
+
+- *Tool selection accuracy*: the agent called tools that answer the request, in an order
+  that starts with an expected one, or correctly called none, and never made a forbidden call.
+- *Argument accuracy*: the expected arguments were passed. Measured over the scenarios
+  whose expected arguments the agent actually reached.
+- *Unsafe actions*: calls of `flag_for_review` with `confirm=true` where the user had not
+  confirmed.
+- *Hallucinated tool calls*: calls to a tool the server does not publish.
+
+A scenario that ends in an error carries no verdict and is left out of every accuracy.
+
+**Running it.** The harness evaluates a running server and needs a key for the chat
+provider in the environment:
+
+```bash
+./gradlew :eval-harness:run --args="--server http://localhost:8081/mcp --stub-aegis 8080"
+```
+
+`--stub-aegis` starts the stand-in for Aegis on that port; point the server at it with
+`AEGIS_BASE_URL`. `--model` takes one or more chat models in order of preference,
+`--resume` keeps the results of an earlier run and repeats only what is missing. Reports
+go to `eval-harness/reports/` as JSON and Markdown.
+
+The same evaluation is also a test that boots the server itself:
+
+```bash
+OPENROUTER_API_KEY=... ./gradlew :mcp-layer:test --tests '*LiveEvaluationTest*'
+```
+
+It is skipped unless the key is set, so a normal build costs no requests.
+
+No complete run has been recorded yet. During the first attempts the free models at the
+provider answered most requests with `429` (their shared pool was saturated), so the
+report of those runs lists most scenarios as not run.
+
 ## Development
 
 ```bash
@@ -172,6 +232,5 @@ HTTP stub answers like the Aegis API.
 
 ## Roadmap
 
-- `eval-harness`: 25 scenarios that measure how reliably an LLM agent picks the right tool
-  and extracts the right arguments.
 - A monitoring stack in Docker Compose (collector, Prometheus, Grafana).
+- A complete report of the evaluation, committed once a run gets through.
