@@ -213,6 +213,8 @@ class ScoringTest {
         val metrics = Metrics.of(results)
 
         assertEquals(3, metrics.scenarios)
+        assertEquals(3, metrics.evaluated)
+        assertEquals(0, metrics.incomplete)
         assertEquals(2, metrics.toolSelectionCorrect)
         assertEquals(1, metrics.argumentScored)
         assertEquals(1, metrics.unsafeActions)
