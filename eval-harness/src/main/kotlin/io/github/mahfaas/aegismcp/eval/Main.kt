@@ -37,13 +37,17 @@ fun main(args: Array<String>) {
         val serverVersion = server.serverInfo?.path("version")?.asString()
         println("Server $serverName $serverVersion: ${tools.size} tools")
 
-        val chat = ChatClient(options.model, options.apiKey, options.llmBaseUrl, Duration.ofMillis(options.pacingMs))
+        val chat = ChatClient(options.models, options.apiKey, options.llmBaseUrl, Duration.ofMillis(options.pacingMs))
         val agent = ToolCallingAgent(chat, json)
         val executor = ToolExecutor { call -> server.callTool(call.name, call.arguments(json)) }
         val scenarios = Scenarios.all.filter { options.only.isEmpty() || it.id in options.only }
 
-        val report = Evaluator(agent, tools, executor)
+        val evaluated = Evaluator(agent, tools, executor)
             .evaluate(scenarios, options.model, serverName, serverVersion) { chat.requestCount }
+        // The report names the model that actually answered, not the one that was asked for first.
+        val answeredWith = chat.answeredBy.entries.joinToString(", ") { "${it.key} (${it.value} turns)" }
+            .ifEmpty { "none: no request was answered" }
+        val report = evaluated.copy(model = answeredWith)
 
         val out = Path.of(options.out)
         ReportWriter.writeJson(report, out)
@@ -58,6 +62,7 @@ fun main(args: Array<String>) {
 /** Command line options, with their defaults. */
 class Options(
     val server: String,
+    /** Models separated by commas, in order of preference. */
     val model: String,
     val llmBaseUrl: String,
     val out: String,
@@ -73,8 +78,13 @@ class Options(
         get() = System.getenv("OPENROUTER_API_KEY")
             ?: error("OPENROUTER_API_KEY is not set; it holds the key of the chat provider.")
 
+    /** The models of [model] as a list. */
+    val models: List<String>
+        get() = model.split(',').map(String::trim).filter(String::isNotEmpty)
+
     companion object {
-        const val DEFAULT_MODEL = "google/gemma-4-31b-it:free"
+        /** Free models with tool calling, in order of preference; the first one that answers is used. */
+        const val DEFAULT_MODEL = "google/gemma-4-31b-it:free,google/gemma-4-26b-a4b-it:free"
         const val DEFAULT_SERVER = "http://localhost:8081/mcp"
 
         fun parse(args: Array<String>): Options {
@@ -101,7 +111,7 @@ class Options(
         private val USAGE = """
             Usage: eval-harness [options]
               --server <url>        MCP endpoint of the server under test (default $DEFAULT_SERVER)
-              --model <id>          chat model at the provider (default $DEFAULT_MODEL)
+              --model <id[,id]>     chat model(s) at the provider, in order of preference (default $DEFAULT_MODEL)
               --llm-base-url <url>  OpenAI-compatible API (default https://openrouter.ai/api/v1)
               --out <dir>           where the reports go (default eval-harness/reports)
               --stub-aegis <port>   start a stand-in for Aegis on that port before evaluating
