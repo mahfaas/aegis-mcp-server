@@ -19,3 +19,6 @@ logs/
 .env
 # Reports of the evaluation are written by a live run and are not tracked until one is complete.
 eval-harness/reports/
+
+# Output folders of the IDE (copies of the sources made by the Java language server).
+bin/
