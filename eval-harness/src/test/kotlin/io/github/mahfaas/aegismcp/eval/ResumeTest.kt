@@ -86,6 +86,55 @@ class ResumeTest {
         assertEquals(listOf("B1"), Resume.pending(previous, Scenarios.all).map { it.id })
     }
 
+    @Test
+    fun `merging always speaks about all the scenarios`() {
+        val run = report(listOf(result("A1", true)))
+
+        val fresh = Resume.merge(null, run)
+
+        assertEquals(Scenarios.all.map { it.id }, fresh.results.map { it.scenarioId })
+        assertEquals(1, fresh.metrics.evaluated)
+        assertEquals(24, fresh.metrics.incomplete)
+        assertTrue(fresh.results.first { it.scenarioId == "B1" }.error.orEmpty().startsWith("NotRun"))
+    }
+
+    @Test
+    fun `merging keeps the earliest real start and the verdicts that were earned earlier`() {
+        val previous = report(Scenarios.all.map { if (it.id == "A2") result("A2", false, "ProviderBusy: busy") else result(it.id, true) })
+            .copy(startedAt = Instant.EPOCH)
+        val run = report(listOf(result("A2", false, "ProviderBusy: busy again"))).copy(startedAt = Instant.parse("2026-12-19T10:00:00Z"))
+
+        val merged = Resume.merge(previous, run)
+
+        assertEquals(Instant.parse("2026-12-19T10:00:00Z"), merged.startedAt)
+        assertEquals(24, merged.metrics.toolSelectionCorrect)
+        assertEquals(1, merged.metrics.incomplete)
+    }
+
+    @Test
+    fun `the report of a run in progress fills the gaps of the previous one`() {
+        val previous = report(Scenarios.all.map { if (it.id == "A2" || it.id == "B1") result(it.id, false, "ProviderBusy: busy") else result(it.id, true) })
+        val run = report(emptyList())
+
+        val progress = Resume.inProgress(previous, run, listOf(result("A2", true)))
+
+        assertEquals(24, progress.metrics.toolSelectionCorrect)
+        assertEquals(listOf("B1"), progress.results.filter { it.error != null }.map { it.scenarioId })
+    }
+
+    @Test
+    fun `an older report keeps its start time when it is read back`() {
+        val json = tools.jackson.databind.json.JsonMapper.builder().findAndAddModules().build()
+        directory.resolve("eval-report.json").toFile().writeText(
+            """{"model":"older","serverName":"aegis-mcp-server","serverVersion":"0.1.0","startedAt":"2026-12-17T16:44:01Z",
+               "metrics":{"scenarios":1},"results":${json.writeValueAsString(listOf(result("A1", true)))}}""",
+        )
+
+        val previous = Resume.previous(directory)!!
+
+        assertEquals(Instant.parse("2026-12-17T16:44:01Z"), previous.startedAt)
+    }
+
     private fun report(results: List<ScenarioResult>): EvaluationReport = EvaluationReport(
         model = "m",
         serverName = "aegis-mcp-server",

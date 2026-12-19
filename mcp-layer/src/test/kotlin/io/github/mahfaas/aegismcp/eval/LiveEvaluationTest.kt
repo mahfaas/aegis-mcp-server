@@ -17,6 +17,7 @@ import org.springframework.test.context.DynamicPropertySource
 import tools.jackson.databind.json.JsonMapper
 import java.nio.file.Path
 import java.time.Duration
+import java.time.Instant
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
@@ -86,14 +87,24 @@ class LiveEvaluationTest {
         val previous = Resume.previous(out)
         val pending = Resume.pending(previous, Scenarios.all)
         println("Evaluating ${pending.size} of ${Scenarios.all.size} scenarios")
+        val serverName = server.serverInfo?.path("name")?.asString()
+        val serverVersion = server.serverInfo?.path("version")?.asString()
+        val runStartedAt = Instant.now()
         val run = Evaluator(ToolCallingAgent(chat, json), tools, ToolExecutor { call ->
             server.callTool(call.name, call.arguments(json))
-        }).evaluate(pending, Options.DEFAULT_MODEL, server.serverInfo?.path("name")?.asString(), server.serverInfo?.path("version")?.asString()) {
-            chat.requestCount
+        }).evaluate(pending, Options.DEFAULT_MODEL, serverName, serverVersion, { chat.requestCount }) { soFar ->
+            // The report on disk follows the run scenario by scenario, so a run cut short keeps what it earned.
+            val provisional = EvaluationReport(
+                Options.DEFAULT_MODEL, serverName, serverVersion, runStartedAt, 0L, chat.requestCount,
+                ToolCallingAgent.SYSTEM_PROMPT, Metrics.of(soFar), soFar,
+            )
+            val soFarReport = Resume.inProgress(previous, provisional, soFar)
+            ReportWriter.writeJson(soFarReport, out)
+            ReportWriter.writeMarkdown(soFarReport, out)
         }
+        // The report names the model that actually answered, not the one that was asked for first.
         val answeredWith = chat.answeredBy.entries.joinToString(", ") { "${it.key} (${it.value} turns)" }
-        val answered = run.copy(model = answeredWith)
-        val final = previous?.let { Resume.merge(it, answered) } ?: answered
+        val final = Resume.merge(previous, run.copy(model = answeredWith))
         ReportWriter.writeJson(final, out)
         ReportWriter.writeMarkdown(final, out)
         println(ReportWriter.markdown(final))

@@ -4,11 +4,13 @@ import io.github.mahfaas.aegismcp.eval.agent.ToolCallingAgent
 import io.github.mahfaas.aegismcp.eval.agent.ToolExecutor
 import io.github.mahfaas.aegismcp.eval.llm.ChatClient
 import io.github.mahfaas.aegismcp.eval.mcp.McpHttp
+import io.github.mahfaas.aegismcp.eval.scenario.ScenarioResult
 import io.github.mahfaas.aegismcp.eval.scenario.Scenarios
 import io.github.mahfaas.aegismcp.eval.stub.StubAegis
 import tools.jackson.databind.json.JsonMapper
 import java.nio.file.Path
 import java.time.Duration
+import java.time.Instant
 
 /**
  * Command line entry point of the evaluation harness.
@@ -48,13 +50,19 @@ fun main(args: Array<String>) {
             println("Resuming: ${selected.size - pending.size} of ${selected.size} scenario results are kept, ${pending.size} run again")
         }
 
-        val evaluated = Evaluator(agent, tools, executor)
-            .evaluate(pending, options.model, serverName, serverVersion) { chat.requestCount }
+        val run = Evaluator(agent, tools, executor)
+            .evaluate(pending, options.model, serverName, serverVersion, { chat.requestCount }) { soFar ->
+                // The report on disk follows the run scenario by scenario.
+                val latest = soFar.last()
+                val verdict = latest.error?.let { "not run" } ?: if (latest.toolSelectionCorrect) "ok" else "wrong"
+                println("  ${latest.scenarioId}: $verdict (${soFar.size} of ${pending.size})")
+                ReportWriter.writeJson(Resume.inProgress(previous, provisional(options, serverName, serverVersion, chat.requestCount, soFar), soFar), out)
+            }
         // The report names the model that actually answered, not the one that was asked for first.
         val answeredWith = chat.answeredBy.entries.joinToString(", ") { "${it.key} (${it.value} turns)" }
             .ifEmpty { "none: no request was answered" }
-        val run = evaluated.copy(model = answeredWith)
-        val report = previous?.let { Resume.merge(it, run).copy(model = run.model) } ?: run
+        val report = Resume.merge(previous, run.copy(model = answeredWith))
+
         ReportWriter.writeJson(report, out)
         ReportWriter.writeMarkdown(report, out)
         println(ReportWriter.markdown(report))
@@ -63,6 +71,25 @@ fun main(args: Array<String>) {
         stub?.stop()
     }
 }
+
+/** The report of a run that is still going. */
+private fun provisional(
+    options: Options,
+    serverName: String?,
+    serverVersion: String?,
+    llmRequests: Int,
+    results: List<ScenarioResult>,
+): EvaluationReport = EvaluationReport(
+    model = options.model,
+    serverName = serverName,
+    serverVersion = serverVersion,
+    startedAt = Instant.now(),
+    durationMs = 0L,
+    llmRequests = llmRequests,
+    systemPrompt = ToolCallingAgent.SYSTEM_PROMPT,
+    metrics = Metrics.of(results),
+    results = results,
+)
 
 /** Command line options, with their defaults. */
 class Options(
