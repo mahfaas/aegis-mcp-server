@@ -203,9 +203,12 @@ provider in the environment:
 ```
 
 `--stub-aegis` starts the stand-in for Aegis on that port; point the server at it with
-`AEGIS_BASE_URL`. `--model` takes one or more chat models in order of preference,
-`--resume` keeps the results of an earlier run and repeats only what is missing. Reports
+`AEGIS_BASE_URL`. `--model` takes one or more chat models in order of preference. Reports
 go to `eval-harness/reports/` as JSON and Markdown.
+
+A run is built to survive an unreliable provider. It writes the report after every
+scenario, stops by itself once three scenarios in a row end in an error, and `--resume`
+keeps the results of the report on disk and repeats only what is missing.
 
 The same evaluation is also a test that boots the server itself:
 
@@ -215,9 +218,22 @@ OPENROUTER_API_KEY=... ./gradlew :mcp-layer:test --tests '*LiveEvaluationTest*'
 
 It is skipped unless the key is set, so a normal build costs no requests.
 
-No complete run has been recorded yet. During the first attempts the free models at the
-provider answered most requests with `429` (their shared pool was saturated), so the
-report of those runs lists most scenarios as not run.
+**State of the evaluation.** No complete run exists yet. Three attempts against the free
+Gemma models of the provider got an answer to fewer than 10 of more than 300 requests
+(`429`: their shared pool was saturated), so the report lists most scenarios as not run.
+
+| Attempt | Scenarios answered | Tool selection | Arguments |
+|---|---|---|---|
+| 17 Dec, first run | 4 | 4/4 | 3/3 |
+| 17 Dec, resumed | 2 | 2/2 | 2/2 |
+| 19 Dec, resumed | 0 of 3 tried | - | - |
+| **On disk** | **6 of 25** | **6/6** | **5/5** |
+
+The six scenarios with a result are all correct: a transaction check, account activity over
+two windows, two questions about the rules, and one that needed the confirmation gate of
+`flag_for_review`. Six is too few to say anything about the agent. The 19 missing scenarios
+need a provider with reliable capacity: a paid model at the same provider, another
+OpenAI-compatible provider, or a local model.
 
 ## Development
 
