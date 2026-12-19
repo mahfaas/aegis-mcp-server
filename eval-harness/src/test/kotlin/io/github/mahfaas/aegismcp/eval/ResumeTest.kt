@@ -135,6 +135,16 @@ class ResumeTest {
         assertEquals(Instant.parse("2026-12-17T16:44:01Z"), previous.startedAt)
     }
 
+    @Test
+    fun `a run in which nobody answered keeps the model of the earlier report`() {
+        val previous = report(listOf(result("A1", true))).copy(model = "earlier-model")
+        val run = report(emptyList()).copy(model = "")
+
+        val merged = Resume.merge(previous, run)
+
+        assertEquals("earlier-model", merged.model)
+    }
+
     private fun report(results: List<ScenarioResult>): EvaluationReport = EvaluationReport(
         model = "m",
         serverName = "aegis-mcp-server",

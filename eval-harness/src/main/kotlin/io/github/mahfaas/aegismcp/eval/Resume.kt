@@ -69,7 +69,7 @@ object Resume {
         val results = Scenarios.all.map { byId[it.id] ?: NotRun.result(it, "no result yet") }
         val starts = listOfNotNull(previous?.startedAt, run.startedAt).filter { it != Instant.EPOCH }
         return (previous ?: run).copy(
-            model = run.model,
+            model = run.model.ifBlank { previous?.model ?: run.model },
             serverName = run.serverName ?: previous?.serverName,
             serverVersion = run.serverVersion ?: previous?.serverVersion,
             startedAt = starts.minOrNull() ?: run.startedAt,

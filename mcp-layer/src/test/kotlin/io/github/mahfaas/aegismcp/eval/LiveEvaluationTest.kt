@@ -104,6 +104,7 @@ class LiveEvaluationTest {
         }
         // The report names the model that actually answered, not the one that was asked for first.
         val answeredWith = chat.answeredBy.entries.joinToString(", ") { "${it.key} (${it.value} turns)" }
+            .ifEmpty { "none: the provider did not answer a single request" }
         val final = Resume.merge(previous, run.copy(model = answeredWith))
         ReportWriter.writeJson(final, out)
         ReportWriter.writeMarkdown(final, out)
