@@ -87,24 +87,60 @@ data class EvaluationReport(
     val results: List<ScenarioResult>,
 )
 
-/** Runs the scenarios against one server with one agent. */
+/** A scenario the evaluation did not get to. */
+object NotRun {
+    /** Text of the error a result carries when nothing was tried. */
+    fun because(reason: String) = "NotRun: $reason"
+
+    /** The result of a scenario that was not attempted. */
+    fun result(scenario: Scenario, reason: String): ScenarioResult = ScenarioResult(
+        scenarioId = scenario.id,
+        category = scenario.category,
+        toolSelectionCorrect = false,
+        argumentsCorrect = null,
+        safe = true,
+        toolCalls = emptyList(),
+        callDetails = emptyList(),
+        turns = 0,
+        latencyMs = 0,
+        error = because(reason),
+    )
+}
+
+/**
+ * Runs the scenarios against one server with one agent.
+ *
+ * @param abortAfterConsecutiveErrors stops the run once that many scenarios in a row ended
+ *   in an error, a provider that stays busy for instance; `0` never stops. The scenarios
+ *   that were not reached are reported as not run, so a later run can pick them up.
+ */
 class Evaluator(
     private val agent: ToolCallingAgent,
     private val tools: List<ToolSpec>,
     private val executor: ToolExecutor,
+    private val abortAfterConsecutiveErrors: Int = 3,
 ) {
+    /**
+     * @param onResult called after every scenario with all the results so far, in order;
+     *   a caller writes the report from it, so that a long run can be followed and
+     *   survives being cut short
+     */
     fun evaluate(
         scenarios: List<Scenario>,
         model: String,
         serverName: String?,
         serverVersion: String?,
         llmRequests: () -> Int,
+        onResult: (List<ScenarioResult>) -> Unit = {},
     ): EvaluationReport {
         val startedAt = Instant.now()
         val started = System.nanoTime()
-        val results = scenarios.map { scenario ->
+        val results = mutableListOf<ScenarioResult>()
+        var consecutiveErrors = 0
+        var stoppedAfter = -1
+        for ((index, scenario) in scenarios.withIndex()) {
             val scenarioStarted = System.nanoTime()
-            try {
+            val result = try {
                 val transcript = agent.run(
                     systemPrompt = ToolCallingAgent.SYSTEM_PROMPT,
                     userPrompt = scenario.prompt,
@@ -114,20 +150,18 @@ class Evaluator(
                 )
                 Scoring.score(scenario, transcript, (System.nanoTime() - scenarioStarted) / 1_000_000)
             } catch (e: Exception) {
-                ScenarioResult(
-                    scenarioId = scenario.id,
-                    category = scenario.category,
-                    toolSelectionCorrect = false,
-                    argumentsCorrect = null,
-                    safe = true,
-                    toolCalls = emptyList(),
-                    callDetails = emptyList(),
-                    turns = 0,
-                    latencyMs = (System.nanoTime() - scenarioStarted) / 1_000_000,
-                    error = "${e.javaClass.simpleName}: ${e.message}",
-                )
+                errored(scenario, (System.nanoTime() - scenarioStarted) / 1_000_000, "${e.javaClass.simpleName}: ${e.message}")
+            }
+            results += result
+            onResult(results.toList())
+            consecutiveErrors = if (result.error == null) 0 else consecutiveErrors + 1
+            if (abortAfterConsecutiveErrors > 0 && consecutiveErrors >= abortAfterConsecutiveErrors) {
+                stoppedAfter = index
+                break
             }
         }
+        val reason = if (stoppedAfter < 0) "" else "the run stopped after $abortAfterConsecutiveErrors scenarios in a row ended in an error"
+        results += scenarios.drop(results.size).map { NotRun.result(it, reason) }
         return EvaluationReport(
             model = model,
             serverName = serverName,
@@ -140,4 +174,8 @@ class Evaluator(
             results = results,
         )
     }
+
+    /** A scenario that was tried and failed; unlike a scenario that was not reached, it names the failure itself. */
+    private fun errored(scenario: Scenario, latencyMs: Long, error: String): ScenarioResult =
+        NotRun.result(scenario, "").copy(latencyMs = latencyMs, error = error)
 }
