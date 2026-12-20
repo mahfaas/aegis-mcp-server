@@ -18,6 +18,7 @@ dependencies {
     implementation(libs.spring.ai.starter.mcp.server.webmvc)
     implementation(libs.jackson.module.kotlin)
     implementation(libs.resilience4j.ratelimiter)
+    implementation(libs.resilience4j.micrometer)
     runtimeOnly(libs.micrometer.registry.prometheus)
     runtimeOnly(libs.postgresql)
 

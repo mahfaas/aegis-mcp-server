@@ -1,5 +1,6 @@
 package io.github.mahfaas.aegismcp.config
 
+import io.github.mahfaas.aegismcp.aegis.AegisCallObserver
 import io.github.mahfaas.aegismcp.aegis.AegisClient
 import io.github.mahfaas.aegismcp.aegis.ResiliencePolicy
 import io.github.mahfaas.aegismcp.aegis.ResilientAegisClient
@@ -23,6 +24,10 @@ class AegisClientConfiguration {
     fun resiliencePolicy(properties: AegisProperties): ResiliencePolicy = ResiliencePolicy(properties.resilience)
 
     @Bean
-    fun aegisClient(builder: RestClient.Builder, properties: AegisProperties, policy: ResiliencePolicy): AegisClient =
-        ResilientAegisClient(RestAegisClient(builder, properties.http), policy)
+    fun aegisClient(
+        builder: RestClient.Builder,
+        properties: AegisProperties,
+        policy: ResiliencePolicy,
+        observer: AegisCallObserver,
+    ): AegisClient = ResilientAegisClient(RestAegisClient(builder, properties.http), policy, observer)
 }

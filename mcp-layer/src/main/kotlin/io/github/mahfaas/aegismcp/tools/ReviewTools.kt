@@ -56,7 +56,7 @@ class ReviewTools(
      * in the audit log as well. A decision Aegis does not have ends the call right there.
      */
     private val tool = ToolDescriptor<FlagForReviewArgs>(
-        name = "flag_for_review",
+        name = ToolDescriptors.FLAG_FOR_REVIEW,
         maskingPolicy = mapOf(
             "decisionId" to FieldPolicy.PLAIN,
             "reason" to FieldPolicy.FREE_TEXT,

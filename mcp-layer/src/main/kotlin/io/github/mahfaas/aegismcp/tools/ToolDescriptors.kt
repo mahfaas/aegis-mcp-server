@@ -5,6 +5,9 @@ import io.github.mahfaas.aegismcp.privacy.PiiMasker.FieldPolicy
 /** Static description and masking policy of every tool. */
 object ToolDescriptors {
 
+    /** Name of the only mutating tool; its descriptor lives in ReviewTools because it resolves identifiers through the Aegis client. */
+    const val FLAG_FOR_REVIEW = "flag_for_review"
+
     /** A check submits a real transaction to the engine, so it is neither a read nor destructive. */
     val CHECK_TRANSACTION = ToolDescriptor<CheckTransactionArgs>(
         name = "check_transaction",
@@ -44,6 +47,15 @@ object ToolDescriptors {
         name = "get_rule",
         maskingPolicy = mapOf("name" to FieldPolicy.PLAIN),
     )
-    // flag_for_review is the one mutating tool; its descriptor lives in ReviewTools because
-    // it resolves identifiers through the Aegis client.
+
+    /** Every tool the server publishes, used wherever each tool needs an entry of its own. */
+    val names: Set<String> = setOf(
+        "ping",
+        CHECK_TRANSACTION.name,
+        EXPLAIN_DECISION.name,
+        GET_ACCOUNT_ACTIVITY.name,
+        LIST_RULES.name,
+        GET_RULE.name,
+        FLAG_FOR_REVIEW,
+    )
 }

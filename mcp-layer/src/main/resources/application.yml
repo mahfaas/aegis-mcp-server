@@ -48,3 +48,13 @@ aegis:
       flag_for_review:
         calls: 5
         period: 1m
+
+management:
+  metrics:
+    distribution:
+      # Histograms, so that percentiles of the durations can be computed from Prometheus.
+      percentiles-histogram:
+        aegis.mcp.tool.duration: true
+        aegis.client.duration: true
+      percentiles:
+        aegis.mcp.tool.duration: 0.5, 0.95
