@@ -1,0 +1,20 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  # Metrics come straight from the server. Its /actuator/prometheus is behind the same
+  # bearer token as /mcp, so Prometheus authenticates like any other client. The token is
+  # read from a file that compose provides as a secret; Prometheus does not expand
+  # environment variables in this field, so the file is the only way that works here.
+  - job_name: aegis-mcp-server
+    metrics_path: /actuator/prometheus
+    authorization:
+      type: Bearer
+      credentials_file: /run/secrets/aegis_mcp_token
+    static_configs:
+      - targets: ["aegis-mcp-server:8081"]
+
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

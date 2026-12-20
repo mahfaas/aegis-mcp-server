@@ -1,0 +1,164 @@
+{
+  "uid": "aegis-mcp-server",
+  "title": "Aegis MCP Server",
+  "tags": ["mcp", "aegis"],
+  "timezone": "browser",
+  "schemaVersion": 41,
+  "editable": true,
+  "refresh": "5s",
+  "time": { "from": "now-15m", "to": "now" },
+  "templating": { "list": [] },
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Tool calls (5m)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "targets": [
+        { "refId": "A", "expr": "sum(increase(aegis_mcp_tool_calls_total[5m]))", "instant": false }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area", "textMode": "auto" }
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Calls refused or failed (5m)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "targets": [
+        { "refId": "A", "expr": "sum(increase(aegis_mcp_tool_calls_total{outcome!~\"SUCCESS|EXECUTED\"}[5m]))", "instant": false }
+      ],
+      "fieldConfig": {
+        "defaults": { "unit": "short", "decimals": 0, "thresholds": { "mode": "absolute", "steps": [ { "color": "green", "value": null }, { "color": "orange", "value": 1 } ] } },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background", "graphMode": "area", "textMode": "auto" }
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Circuit breaker in front of Aegis",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "targets": [
+        { "refId": "A", "expr": "resilience4j_circuitbreaker_state{name=\"aegis\",state=\"open\"}", "instant": false }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [ { "type": "value", "options": { "0": { "text": "closed", "color": "green" }, "1": { "text": "OPEN", "color": "red" } } } ]
+        },
+        "overrides": []
+      },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "background_solid", "graphMode": "none", "textMode": "auto" }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "Slowest tool, p95 latency (5m)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "targets": [
+        { "refId": "A", "expr": "max(histogram_quantile(0.95, sum(rate(aegis_mcp_tool_duration_seconds_bucket[5m])) by (le, tool)))", "instant": false }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "options": { "reduceOptions": { "calcs": ["lastNotNull"] }, "colorMode": "value", "graphMode": "area", "textMode": "auto" }
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Tool calls per second, by tool and outcome",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 5 },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(aegis_mcp_tool_calls_total[1m])) by (tool, outcome)", "legendFormat": "{{tool}} {{outcome}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 10, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["mean", "max"] }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Tool latency p50 and p95, by tool",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 5 },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.50, sum(rate(aegis_mcp_tool_duration_seconds_bucket[1m])) by (le, tool))", "legendFormat": "p50 {{tool}}" },
+        { "refId": "B", "expr": "histogram_quantile(0.95, sum(rate(aegis_mcp_tool_duration_seconds_bucket[1m])) by (le, tool))", "legendFormat": "p95 {{tool}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 5, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["mean", "max"] }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Attempts against Aegis per second, by operation and outcome (retries included)",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 12, "x": 0, "y": 14 },
+      "targets": [
+        { "refId": "A", "expr": "sum(rate(aegis_client_calls_total[1m])) by (operation, outcome)", "legendFormat": "{{operation}} {{outcome}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "reqps", "custom": { "fillOpacity": 10, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["mean", "max"] }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "Aegis latency p95, by operation",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 9, "w": 12, "x": 12, "y": 14 },
+      "targets": [
+        { "refId": "A", "expr": "histogram_quantile(0.95, sum(rate(aegis_client_duration_seconds_bucket[1m])) by (le, operation))", "legendFormat": "p95 {{operation}}" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s", "custom": { "fillOpacity": 5, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "table", "placement": "bottom", "showLegend": true, "calcs": ["mean", "max"] }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 9,
+      "type": "timeseries",
+      "title": "Circuit breaker: calls and failure rate",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 23 },
+      "targets": [
+        { "refId": "A", "expr": "resilience4j_circuitbreaker_calls_seconds_count{name=\"aegis\"}", "legendFormat": "calls {{kind}}" },
+        { "refId": "B", "expr": "resilience4j_circuitbreaker_failure_rate{name=\"aegis\"}", "legendFormat": "failure rate (%)", "yAxis": 1 }
+      ],
+      "fieldConfig": {
+        "defaults": { "custom": { "fillOpacity": 5, "lineWidth": 1, "showPoints": "never" } },
+        "overrides": [ { "matcher": { "id": "byRegexp", "options": "failure.*" }, "properties": [ { "id": "unit", "value": "percent" }, { "id": "custom.axisPlacement", "value": "right" }, { "id": "min", "value": 0 }, { "id": "max", "value": 100 } ] } ]
+      },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "Retries and attempts the breaker refused",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 23 },
+      "targets": [
+        { "refId": "A", "expr": "resilience4j_retry_calls_total{name=\"aegis\"}", "legendFormat": "retry calls {{kind}}" },
+        { "refId": "B", "expr": "resilience4j_circuitbreaker_not_permitted_calls_total{name=\"aegis\"}", "legendFormat": "refused by the breaker" }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "fillOpacity": 5, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } }
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Rate limit: calls refused and permits left, by tool",
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 23 },
+      "targets": [
+        { "refId": "A", "expr": "resilience4j_ratelimiter_available_permissions", "legendFormat": "available calls {{name}}" },
+        { "refId": "B", "expr": "sum(increase(aegis_mcp_tool_calls_total{outcome=\"RATE_LIMITED\"}[1m])) by (tool)", "legendFormat": "refused {{tool}} (1m)" }
+      ],
+      "fieldConfig": { "defaults": { "custom": { "fillOpacity": 5, "lineWidth": 1, "showPoints": "never" } }, "overrides": [] },
+      "options": { "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true }, "tooltip": { "mode": "multi" } }
+    }
+  ],
+  "annotations": { "list": [] },
+  "links": [
+    { "title": "Traces in Jaeger", "url": "http://localhost:16686/search?service=aegis-mcp-server", "targetBlank": true, "type": "link" }
+  ]
+}

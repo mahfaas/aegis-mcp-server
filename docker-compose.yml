@@ -26,8 +26,17 @@ services:
       AEGIS_MCP_TOKEN: ${AEGIS_MCP_TOKEN:?set AEGIS_MCP_TOKEN before starting}
       # Where Aegis Fraud-Shield listens. From inside the container the host is host.docker.internal.
       AEGIS_BASE_URL: ${AEGIS_BASE_URL:-http://host.docker.internal:8080}
+      # Traces need a collector and metrics are pulled from /actuator/prometheus, so on its own
+      # this stack neither sends traces nor pushes metrics. docker-compose.monitoring.yml turns
+      # tracing back on.
+      OTEL_SDK_DISABLED: "true"
+      MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED: "false"
     ports:
       - "8081:8081"
+    # Lets the container reach the host as host.docker.internal on Linux too, where Aegis runs
+    # during development; Docker Desktop resolves the name on its own.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     depends_on:
       audit-db:
         condition: service_healthy

@@ -1,0 +1,10 @@
+apiVersion: 1
+
+providers:
+  - name: aegis-mcp-server
+    orgId: 1
+    folder: Aegis MCP Server
+    type: file
+    updateIntervalSeconds: 5
+    options:
+      path: /var/lib/grafana/dashboards
