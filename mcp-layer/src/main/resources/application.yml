@@ -50,6 +50,12 @@ aegis:
         period: 1m
 
 management:
+  opentelemetry:
+    tracing:
+      # An MCP server sees a handful of calls per second, so every trace is kept: the trace
+      # id in an audit record must always lead to a trace in the backend. The default
+      # sampler keeps one trace in ten and offers no setting for the ratio.
+      sampler: parent-based-always-on
   metrics:
     distribution:
       # Histograms, so that percentiles of the durations can be computed from Prometheus.
