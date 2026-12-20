@@ -25,8 +25,8 @@ import kotlin.test.assertTrue
  * The real evaluation: the server as it ships, started here with an in-memory audit log and
  * pointed at a stand-in for Aegis, driven by an LLM agent through a real chat provider.
  *
- * It costs requests at the provider, so it only runs when the key of the provider is in
- * the environment; a normal `./gradlew build` skips it. The reports it writes go to
+ * It costs requests at the provider, so it only runs when `AEGIS_LIVE_EVAL=true` is set next
+ * to the key of the provider; a normal `./gradlew build` skips it. The reports it writes go to
  * `eval-harness/reports`.
  */
 @SpringBootTest(
@@ -39,7 +39,9 @@ import kotlin.test.assertTrue
         "aegis.security.token=live-evaluation-token",
     ],
 )
-@EnabledIfEnvironmentVariable(named = "OPENROUTER_API_KEY", matches = ".+")
+// Opt-in through a flag of its own: a key that merely sits in the environment of a developer
+// must not turn every test run into a hundred requests to a chat provider.
+@EnabledIfEnvironmentVariable(named = "AEGIS_LIVE_EVAL", matches = "true")
 class LiveEvaluationTest {
 
     companion object {
@@ -73,7 +75,8 @@ class LiveEvaluationTest {
         val json: JsonMapper = JsonMapper.builder().findAndAddModules().build()
         val chat = ChatClient(
             models = Options.parse(emptyArray()).models,
-            apiKey = System.getenv("OPENROUTER_API_KEY"),
+            apiKey = System.getenv("OPENROUTER_API_KEY")
+                ?: error("OPENROUTER_API_KEY is not set; the live evaluation needs the key of the chat provider."),
             // Free models allow about twenty requests a minute.
             minInterval = Duration.ofMillis(3_500),
             // The shared pool of the free models is busy for long stretches: keep trying for minutes.
