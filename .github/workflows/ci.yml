@@ -37,6 +37,10 @@ jobs:
   image:
     name: Image and stack
     runs-on: ubuntu-latest
+    # The token of the server for every step: compose refuses to run without it, including
+    # in the steps that only read logs or take the stack down.
+    env:
+      AEGIS_MCP_TOKEN: ci-token
     steps:
       - uses: actions/checkout@v4
 
@@ -52,9 +56,7 @@ jobs:
         run: ./gradlew :eval-harness:stubAegis --no-daemon &
 
       - name: Build the image and start the stack
-        run: |
-          export AEGIS_MCP_TOKEN=ci-token
-          docker compose up -d --build --wait
+        run: docker compose up -d --build --wait
 
       - name: Talk to the server over MCP
         run: |
