@@ -2,9 +2,11 @@ package io.github.mahfaas.aegismcp.aegis
 
 import io.github.resilience4j.circuitbreaker.CircuitBreaker
 import io.github.resilience4j.circuitbreaker.CircuitBreakerConfig
+import io.github.resilience4j.circuitbreaker.CircuitBreakerRegistry
 import io.github.resilience4j.core.IntervalFunction
 import io.github.resilience4j.retry.Retry
 import io.github.resilience4j.retry.RetryConfig
+import io.github.resilience4j.retry.RetryRegistry
 import java.time.Duration
 
 /**
@@ -19,19 +21,28 @@ import java.time.Duration
  * - the circuit breaker counts only failures the upstream is to blame for; an unknown
  *   id or an invalid request says nothing about the health of Aegis and never brings
  *   the breaker closer to opening.
+ *
+ * The retry and the breaker live in registries, which is what lets the application
+ * expose their state as meters.
  */
 class ResiliencePolicy(settings: ResilienceSettings) {
 
+    /** Registry of the retry; exposed so that the application can bind its state to meters. */
+    val retries: RetryRegistry = RetryRegistry.of(retryConfig(settings))
+    /** Registry of the breaker; exposed so that the application can bind its state to meters. */
+    val circuitBreakers: CircuitBreakerRegistry = CircuitBreakerRegistry.of(circuitBreakerConfig(settings))
+
     /** Retries transient failures with exponential back-off, capped by [ResilienceSettings.retryMaxDelay]. */
-    val retry: Retry = Retry.of("aegis", retryConfig(settings))
+    val retry: Retry = retries.retry(NAME)
 
     /** Opens after enough upstream failures and lets trial calls through after the open duration. */
-    val circuitBreaker: CircuitBreaker = CircuitBreaker.of("aegis", circuitBreakerConfig(settings))
+    val circuitBreaker: CircuitBreaker = circuitBreakers.circuitBreaker(NAME)
 
     /** How long the breaker stays open before it lets trial calls through. */
     val openDuration: Duration = settings.circuitBreakerOpenDuration
 
     private companion object {
+        const val NAME = "aegis"
 
         fun retryConfig(settings: ResilienceSettings): RetryConfig =
             RetryConfig.custom<Any>()
