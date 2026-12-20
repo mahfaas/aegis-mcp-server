@@ -79,7 +79,12 @@ npx @modelcontextprotocol/inspector --cli http://localhost:8081/mcp \
 ```
 
 Aegis is expected at `http://host.docker.internal:8080` from inside the container; set
-`AEGIS_BASE_URL` to change it.
+`AEGIS_BASE_URL` to change it. To try the server without the engine, the repository carries
+a stand-in that answers like the Aegis API:
+
+```bash
+./gradlew :eval-harness:stubAegis      # listens on http://localhost:8080
+```
 
 ## Run over stdio
 
@@ -153,11 +158,45 @@ its attempt before it acts, and refuses to act when that record cannot be writte
 
 ## Observability
 
-- `aegis.mcp.tool.calls` (counter) and `aegis.mcp.tool.duration` (timer), by tool and outcome;
-  nothing from the arguments is ever a tag.
-- One span per call, `mcp.tool <tool>`, closed with the outcome. Calls to Aegis join the same
-  trace. The trace id is stored in the audit record.
-- `/actuator/prometheus` and OTLP export through Spring Boot's OpenTelemetry starter.
+Meters come from Micrometer and are served on `/actuator/prometheus`, behind the same
+bearer token as `/mcp`:
+
+| Meter | Kind | Tags | What it tells |
+|---|---|---|---|
+| `aegis.mcp.tool.calls` | counter | tool, outcome | how often each tool is called and how the calls end |
+| `aegis.mcp.tool.duration` | timer | tool, outcome | latency of the tool calls, with a histogram |
+| `aegis.client.calls` | counter | operation, outcome | attempts against Aegis, retries included |
+| `aegis.client.duration` | timer | operation, outcome | latency of the upstream, with a histogram |
+| `resilience4j.circuitbreaker.*` | counter, gauge | name, kind, state | calls, failure rate and state of the breaker |
+| `resilience4j.retry.calls` | counter | name, kind | whether the attempts against Aegis needed retries |
+| `resilience4j.ratelimiter.available.permissions` | gauge | name | budget left per tool |
+
+Tags carry a tool, an operation or an outcome and never anything from a request.
+
+Traces: one span per call, `mcp.tool <tool>`, closed with the outcome. Every trace is kept:
+the default sampler of Spring Boot drops nine traces in ten, which would leave most audit
+records pointing at a trace that does not exist. In Jaeger a call shows up as three spans
+in one trace: the MCP request, its `mcp.tool` span, and the HTTP call to Aegis. The trace id
+is stored in the audit record, so a row of `mcp_audit_log` leads to the trace of its call.
+
+### Monitoring stack
+
+```bash
+export AEGIS_MCP_TOKEN="$(openssl rand -hex 32)"
+docker compose -f docker-compose.yml -f docker-compose.monitoring.yml up --build
+```
+
+| | Where | |
+|---|---|---|
+| Grafana | http://localhost:3000 | dashboard "Aegis MCP Server"; `admin` / `admin`, unless `GRAFANA_ADMIN_PASSWORD` says otherwise |
+| Jaeger | http://localhost:16686 | traces of the service `aegis-mcp-server` |
+| Prometheus | http://localhost:9090 | scrapes `/actuator/prometheus` of the server |
+
+Traces are pushed: the server sends them to an OpenTelemetry collector, which hands them
+to Jaeger. Metrics are pulled: Prometheus scrapes the server with the bearer token, which
+it reads from a secret file that compose fills from `AEGIS_MCP_TOKEN`; Prometheus neither
+expands variables in that field nor accepts the header as a plain custom header. The base
+stack on its own sends no traces and pushes no metrics.
 
 ## Evaluation
 
@@ -213,10 +252,11 @@ keeps the results of the report on disk and repeats only what is missing.
 The same evaluation is also a test that boots the server itself:
 
 ```bash
-OPENROUTER_API_KEY=... ./gradlew :mcp-layer:test --tests '*LiveEvaluationTest*'
+AEGIS_LIVE_EVAL=true OPENROUTER_API_KEY=... ./gradlew :mcp-layer:test --tests '*LiveEvaluationTest*'
 ```
 
-It is skipped unless the key is set, so a normal build costs no requests.
+It is skipped unless the flag is set, so a normal build costs no requests, even where the
+key is present in the environment.
 
 **State of the evaluation.** No complete run exists yet. Three attempts against the free
 Gemma models of the provider got an answer to fewer than 10 of more than 300 requests
@@ -246,7 +286,16 @@ Tests that need the audit log run against H2 in PostgreSQL compatibility mode, w
 applying the real migration. The end-to-end test drives the real MCP transport while a local
 HTTP stub answers like the Aegis API.
 
+### Continuous integration
+
+GitHub Actions runs on every push and pull request:
+
+1. `./gradlew build` on Temurin 24;
+2. the image is built from source with the multi-stage `Dockerfile`;
+3. the stack starts with the stand-in for Aegis, and the workflow opens an MCP session,
+   checks that all six tools and their annotations are published, and checks that a request
+   without the token gets `401`.
+
 ## Roadmap
 
-- A monitoring stack in Docker Compose (collector, Prometheus, Grafana).
 - A complete report of the evaluation, committed once a run gets through.
