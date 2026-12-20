@@ -6,10 +6,11 @@ WORKDIR /src
 COPY . .
 RUN ./gradlew :mcp-layer:bootJar --no-daemon
 
-# Runtime stage: the JRE and the fat jar only, run by an unprivileged user.
+# Runtime stage: the JRE and the fat jar only, run by an unprivileged user of its own.
+# The base image already has a user with UID 1000, so the user gets the next free system id.
 FROM eclipse-temurin:24-jre
 WORKDIR /app
-RUN useradd --system --uid 1000 aegis
+RUN useradd --system aegis
 USER aegis
 COPY --from=build --chown=aegis:aegis /src/mcp-layer/build/libs/aegis-mcp-server.jar app.jar
 
