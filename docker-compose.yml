@@ -41,11 +41,12 @@ services:
       audit-db:
         condition: service_healthy
     healthcheck:
-      # The image has neither curl nor wget; bash can speak plain HTTP.
+      # The image has neither curl nor wget; bash can speak plain HTTP. With HTTP/1.0 the
+      # server closes the connection after the answer, which ends cat.
       test:
         - CMD-SHELL
         - >-
-          bash -c 'exec 3<>/dev/tcp/127.0.0.1/8081 && printf "GET /actuator/health HTTP/1.0\r\n\r\n" >&3'
+          bash -c 'exec 3<>/dev/tcp/127.0.0.1/8081; printf "GET /actuator/health HTTP/1.0\r\n\r\n" >&3; cat <&3'
           | grep -q '"status":"UP"'
       interval: 15s
       timeout: 5s
